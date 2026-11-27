@@ -24,14 +24,14 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // out towards the screen. Everything else (the strips, the uplights, the curtains, the
 // invisible wall, the shade zone) is measured off the stretched room, so it follows.
 
-// How much wider the screen end is (1: as modelled). DEBUG: the - and = keys change it (see
+// How much wider the screen end is (1: as modelled). DEBUG: the 1 and 2 keys change it (see
 // main.js), kept in localStorage under WIDEN_KEY until it's settled and written in here.
 const WIDEN = 1;
 const WIDEN_KEY = 'cinemaWiden';
 export const WIDEN_RANGE = { min: 0.5, max: 3, step: 0.05 };
 // How much taller the screen end is (1: as modelled), the same way: the room's height above
 // its floor is stretched, not at all at the back wall and by the whole factor from the
-// stage's front on, so the ceiling rises towards the screen. DEBUG: the [ and ] keys change
+// stage's front on, so the ceiling rises towards the screen. DEBUG: the 3 and 4 keys change
 // it (see main.js), kept under HEIGHT_KEY like WIDEN.
 const HEIGHT = 1;
 const HEIGHT_KEY = 'cinemaHeighten';

@@ -836,11 +836,11 @@ async function start() {
   });
 
   // DEBUG (remove before the final version, once the numbers are written into WIDEN and
-  // HEIGHT in movie.js): - / = make the cinema's screen end narrower / wider, [ / ] lower /
-  // higher (see movie.js), live, with both factors shown for a moment.
-  // They're remembered in this browser.
-  const WIDEN_KEYS = { Minus: -1, NumpadSubtract: -1, Equal: 1, NumpadAdd: 1 };
-  const HEIGHT_KEYS = { BracketLeft: -1, BracketRight: 1 };
+  // HEIGHT in movie.js): 1 / 2 make the cinema's screen end narrower / wider, 3 / 4 lower /
+  // higher (see movie.js), live, with both factors shown for a moment. (Number keys, easy to
+  // pass on to someone who isn't used to the keyboard.) They're remembered in this browser.
+  const WIDEN_KEYS = { Digit1: -1, Numpad1: -1, Digit2: 1, Numpad2: 1 };
+  const HEIGHT_KEYS = { Digit3: -1, Numpad3: -1, Digit4: 1, Numpad4: 1 };
   const widenNote = document.createElement('div');
   Object.assign(widenNote.style, { position: 'fixed', top: '12px', left: '12px', padding: '6px 10px', font: '14px system-ui, sans-serif', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: '4px', pointerEvents: 'none', zIndex: 10, display: 'none' });
   document.body.append(widenNote);
