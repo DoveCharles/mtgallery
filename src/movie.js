@@ -29,11 +29,13 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 const WIDEN = 1;
 const WIDEN_KEY = 'cinemaWiden';
 export const WIDEN_RANGE = { min: 0.5, max: 3, step: 0.05 };
-// How much taller the three screens are than the lobby's in proportion (1: the same shape).
-// DEBUG: the [ and ] keys change it (see main.js), kept under HEIGHT_KEY like WIDEN.
+// How much taller the screen end is (1: as modelled), the same way: the room's height above
+// its floor is stretched, not at all at the back wall and by the whole factor from the
+// stage's front on, so the ceiling rises towards the screen. DEBUG: the [ and ] keys change
+// it (see main.js), kept under HEIGHT_KEY like WIDEN.
 const HEIGHT = 1;
-const HEIGHT_KEY = 'cinemaScreenHeight';
-export const HEIGHT_RANGE = { min: 0.3, max: 3, step: 0.05 };
+const HEIGHT_KEY = 'cinemaHeighten';
+export const HEIGHT_RANGE = { min: 0.5, max: 3, step: 0.05 };
 // Of the way from the cinema's back wall to the screen:
 const TRIGGER = 0.25; // the show starts
 const WALL_AT = 0.5; // the invisible wall
@@ -46,6 +48,7 @@ const BACK_RAY = 3; // m out from the screen the search for the back wall starts
 const OVERLAP = 0.4;
 const CANVAS_W = 1024;
 const PANEL_FILL = 0.85; // the three screens together span this much of the old screen's width (clear of the open curtains)
+const CEILING_SLACK = 1; // m the shade zone reaches above the ceiling (measured out from the screen; it rises a little to the wall)
 const OFFSET = 0.01; // m the text floats off the screens
 const GLOW = 3; // each screen's area light at full (it fades in with the curtains)
 const GLOW_COLOR = 0xdfe8ff;
@@ -128,7 +131,7 @@ export async function addMovie(level, world, listener) {
     const ceilY = hit(walker, up)?.y;
     if (floorY === undefined || ceilY === undefined) break;
     walker.y = THREE.MathUtils.lerp(floorY, ceilY, HIGH);
-    path.push([walker.dot(inward), THREE.MathUtils.lerp(floorY, ceilY, 0.5)]);
+    path.push([walker.dot(inward), THREE.MathUtils.lerp(floorY, ceilY, 0.5), floorY]);
     const wall = hitAll(walker, front, STEP).find((h) => Math.abs(normal.copy(h.face.normal).transformDirection(h.object.matrixWorld).y) < 0.5);
     if (wall) back = wall.point;
     else walker.addScaledVector(front, STEP);
@@ -145,6 +148,18 @@ export async function addMovie(level, world, listener) {
     const [a0, y0] = path[i - 1];
     const [a1, y1] = path[i];
     return THREE.MathUtils.lerp(y0, y1, (a0 - along) / (a0 - a1));
+  };
+  // The floor down the middle, `along` of the way in, and its slope (along `inward`). Where it
+  // steps (up onto the stage), the higher of the samples either side: a point on the stage
+  // or its face is never above the floor, so heightening leaves the stage as it is.
+  const floorAt = (along) => {
+    if (!path.length) return [box0.min.y, 0];
+    const i = path.findIndex(([a]) => a <= along);
+    if (i < 0) return [path[path.length - 1][2], 0];
+    if (i === 0) return [path[0][2], 0];
+    const [a0, , y0] = path[i - 1];
+    const [a1, , y1] = path[i];
+    return [Math.max(y0, y1), THREE.MathUtils.clamp((y0 - y1) / (a0 - a1), -0.5, 0.5)];
   };
   // The floor runs up to the stage's front, if there is one, else the screen's wall.
   const stage = root.getObjectByName('Stage');
@@ -178,21 +193,32 @@ export async function addMovie(level, world, listener) {
   let widen = Number(localStorage.getItem(WIDEN_KEY)) || WIDEN;
   let tall = Number(localStorage.getItem(HEIGHT_KEY)) || HEIGHT;
 
-  // Stretches everything sideways about the middle of the screen by `f` (see the top).
-  const stretch = (f) => {
+  // Stretches everything sideways about the middle of the screen by `f`, and upwards from the
+  // floor by `v` (see the top).
+  const stretch = (f, v) => {
     const span = floorEnd - start;
     const t = (d) => THREE.MathUtils.clamp((d - start) / span, 0, 1);
+    const ramp = (d) => (d > start && d < floorEnd ? 1 / span : 0); // t's slope along `inward`
     const scaleAt = (d) => 1 + (f - 1) * t(d);
-    const slopeAt = (d) => (d > start && d < floorEnd ? (f - 1) / span : 0); // of scaleAt along `inward`
+    const slopeAt = (d) => (f - 1) * ramp(d); // of scaleAt along `inward`
+    const liftAt = (d) => 1 + (v - 1) * t(d);
     const p = new THREE.Vector3();
     const n = new THREE.Vector3();
     const offset = new THREE.Vector3();
-    // Moves `p` (world space); its distance in and out from the middle, before.
+    // Moves `p` (world space). Returns, before: its distance in, its distance out from the
+    // middle, how far above the floor (0 if not), the vertical stretch there, and the slope
+    // of the lift along `inward` per unit up (for the normals).
     const move = (p) => {
       const d = p.dot(inward);
       const l = offset.copy(p).sub(center).dot(right);
       p.addScaledVector(right, l * (scaleAt(d) - 1));
-      return [d, l];
+      const [floor, rake] = floorAt(d);
+      const h = Math.max(0, p.y - floor);
+      const sv = h > 0 ? liftAt(d) : 1;
+      p.y += h * (sv - 1);
+      // d(lift)/d(inward) = rake·(1 - sv) + h·sv'
+      const g = h > 0 ? rake * (1 - sv) + h * (v - 1) * ramp(d) : 0;
+      return [d, l, sv, g];
     };
     const toLocal = new THREE.Matrix4();
     const normalToWorld = new THREE.Matrix3();
@@ -206,7 +232,7 @@ export async function addMovie(level, world, listener) {
       normalToLocal.setFromMatrix4(mesh.matrixWorld).transpose();
       for (let i = 0; i < pa.count; i++) {
         p.fromArray(position, i * 3).applyMatrix4(mesh.matrixWorld);
-        const [d, l] = move(p);
+        const [d, l, sv, g] = move(p);
         p.applyMatrix4(toLocal).toArray(pa.array, i * 3);
         if (!normal) continue;
         // Normals by the inverse transpose of the stretch: in (right, up, inward), across
@@ -216,7 +242,10 @@ export async function addMovie(level, world, listener) {
         const nr = n.dot(right);
         const nu = n.dot(up);
         const ni = n.dot(inward);
-        n.set(0, 0, 0).addScaledVector(right, nr / s).addScaledVector(up, nu).addScaledVector(inward, ni - (l * slopeAt(d) * nr) / s);
+        n.set(0, 0, 0)
+          .addScaledVector(right, nr / s)
+          .addScaledVector(up, nu / sv)
+          .addScaledVector(inward, ni - (l * slopeAt(d) * nr) / s - (g * nu) / sv);
         n.applyMatrix3(normalToLocal).normalize().toArray(na.array, i * 3);
       }
       pa.needsUpdate = true;
@@ -236,10 +265,16 @@ export async function addMovie(level, world, listener) {
       const parent = curtain.parent;
       const edge = parent.localToWorld(curtainBase.position.clone());
       const s = scaleAt(edge.dot(inward));
+      const sv = liftAt(edge.dot(inward));
+      // They hang above the stage (no lift below its floor): their origin rises with the
+      // room, and they're as much taller, along whichever local axis is upright.
       move(edge);
       curtain.position.copy(parent.worldToLocal(edge));
       curtain.quaternion.copy(curtainBase.quaternion);
       curtain.scale.copy(curtainBase.scale).setZ(curtainBase.scale.z * s);
+      const turn = parent.matrixWorld.clone().multiply(new THREE.Matrix4().makeRotationFromQuaternion(curtainBase.quaternion));
+      const upright = ['x', 'y'].reduce((a, b, i) => (Math.abs(new THREE.Vector3().setFromMatrixColumn(turn, i).normalize().y) > Math.abs(new THREE.Vector3().setFromMatrixColumn(turn, a === 'x' ? 0 : 1).normalize().y) ? b : a), 'x');
+      curtain.scale[upright] *= sv;
       curtain.matrixAutoUpdate = true;
       curtain.updateMatrix();
     }
@@ -272,7 +307,7 @@ export async function addMovie(level, world, listener) {
     // (On past the screen to the wall behind it, which shows now the screens don't cover it.)
     const room = new THREE.Box3()
       .setFromPoints([...sides, ...seatSides, back, center.clone().addScaledVector(front, -1)])
-      .expandByPoint(center.clone().setY(ceiling));
+      .expandByPoint(center.clone().setY(ceiling + CEILING_SLACK));
     room.min.y = Math.min(room.min.y, box.min.y - 1); // down to the stage, below the screen's foot
     if (zone === null) zone = applyShadeZones(root, [room], DARK);
     else setShadeZone(zone, room);
@@ -284,12 +319,12 @@ export async function addMovie(level, world, listener) {
     const lights = [];
 
     // The three screens: the lobby's, turned to face the room, scaled to span PANEL_FILL of
-    // the screen's width and centred on it, `tall` times as tall as that makes them.
+    // the screen's width and centred on it.
     const k = (width * PANEL_FILL) / templateWidth;
     const place = new THREE.Matrix4()
       .makeTranslation(box.getCenter(new THREE.Vector3()))
       .multiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(templateFront, front)))
-      .multiply(new THREE.Matrix4().makeScale(k, k * tall, k))
+      .multiply(new THREE.Matrix4().makeScale(k, k, k))
       .multiply(new THREE.Matrix4().makeTranslation(templateBox.getCenter(new THREE.Vector3()).negate()));
     const screens = new THREE.Mesh(template.geometry, template.material);
     screens.name = 'MovieScreens';
@@ -537,7 +572,7 @@ export async function addMovie(level, world, listener) {
 
   const rebuild = () => {
     if (built) dispose(built);
-    stretch(widen);
+    stretch(widen, tall);
     built = build();
     built.setHouse(house);
     built.setOpen(opened);
@@ -573,7 +608,8 @@ export async function addMovie(level, world, listener) {
       rebuild();
       return widen;
     },
-    // How much taller the screens are; heighten(f) sets it (within HEIGHT_RANGE) and rebuilds.
+    // How much taller the screen end is; heighten(f) sets it (within HEIGHT_RANGE) and
+    // rebuilds, as widen().
     get height() {
       return tall;
     },

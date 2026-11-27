@@ -676,7 +676,7 @@ async function start() {
   for (const m of movies) for (const l of m.lights) setWorld?.lights[m.world]?.push(l);
   for (const m of movies) player.blockers.push(...m.blockers);
   // A widened cinema (see movie.js) has stretched its level's collider geometry.
-  if (movies.some((m) => m.widening !== 1)) player.collider = buildCollider([level, ...rooms]);
+  if (movies.some((m) => m.widening !== 1 || m.height !== 1)) player.collider = buildCollider([level, ...rooms]);
   const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv)))).filter(Boolean);
   for (const b of bulbs) setWorld?.lights[b.world]?.push(b.light);
   const tvLights = tvScreens.map(tvLight);
@@ -836,8 +836,8 @@ async function start() {
   });
 
   // DEBUG (remove before the final version, once the numbers are written into WIDEN and
-  // HEIGHT in movie.js): - / = make the cinema's screen end narrower / wider, [ / ] its three
-  // screens shorter / taller (see movie.js), live, with both factors shown for a moment.
+  // HEIGHT in movie.js): - / = make the cinema's screen end narrower / wider, [ / ] lower /
+  // higher (see movie.js), live, with both factors shown for a moment.
   // They're remembered in this browser.
   const WIDEN_KEYS = { Minus: -1, NumpadSubtract: -1, Equal: 1, NumpadAdd: 1 };
   const HEIGHT_KEYS = { BracketLeft: -1, BracketRight: 1 };
@@ -874,7 +874,7 @@ async function start() {
     }
     player.collider = buildCollider([level, ...rooms]);
     setWorld?.(portals.world);
-    widenNote.textContent = `Cinema screen end: ${f.toFixed(2)}× · screen height: ${h.toFixed(2)}×`;
+    widenNote.textContent = `Cinema screen end: ${f.toFixed(2)}× · height: ${h.toFixed(2)}×`;
     widenNote.style.display = '';
     clearTimeout(widenNoteTimer);
     widenNoteTimer = setTimeout(() => (widenNote.style.display = 'none'), 2500);
