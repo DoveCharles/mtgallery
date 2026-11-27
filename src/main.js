@@ -11,7 +11,7 @@ import { Bloom } from './bloom.js';
 import { softShadows } from './shadows.js';
 import { addCards } from './cards.js';
 import { addSentenceScreens } from './screens.js';
-import { addMovie } from './movie.js';
+import { addMovie, WIDEN_RANGE } from './movie.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
 import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
@@ -672,9 +672,11 @@ async function start() {
       setWorld?.lights[s.world]?.push(l);
     }
   }
-  const movies = (await Promise.all([level, ...rooms].map((l, i) => addMovie(l, worldNames[i])))).filter(Boolean);
+  const movies = (await Promise.all([level, ...rooms].map((l, i) => addMovie(l, worldNames[i], listener)))).filter(Boolean);
   for (const m of movies) for (const l of m.lights) setWorld?.lights[m.world]?.push(l);
   for (const m of movies) player.blockers.push(...m.blockers);
+  // A widened cinema (see movie.js) has stretched its level's collider geometry.
+  if (movies.some((m) => m.widening !== 1)) player.collider = buildCollider([level, ...rooms]);
   const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv)))).filter(Boolean);
   for (const b of bulbs) setWorld?.lights[b.world]?.push(b.light);
   const tvLights = tvScreens.map(tvLight);
@@ -831,6 +833,44 @@ async function start() {
     portals.world = room;
     setWorld?.(room);
     renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
+  });
+
+  // DEBUG (remove before the final version, once the width is written into WIDEN in
+  // movie.js): - / = make the cinema's screen end narrower / wider (see movie.js), live,
+  // with the factor shown for a moment. It's remembered in this browser.
+  const WIDEN_KEYS = { Minus: -1, NumpadSubtract: -1, Equal: 1, NumpadAdd: 1 };
+  const widenNote = document.createElement('div');
+  Object.assign(widenNote.style, { position: 'fixed', top: '12px', left: '12px', padding: '6px 10px', font: '14px system-ui, sans-serif', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: '4px', pointerEvents: 'none', zIndex: 10, display: 'none' });
+  document.body.append(widenNote);
+  let widenNoteTimer = 0;
+  addEventListener('keydown', (e) => {
+    const step = WIDEN_KEYS[e.code];
+    if (!step || !movies.length) return;
+    let f = 1;
+    for (const m of movies) {
+      const lights = new Set(m.lights);
+      const glows = new Set(m.glows);
+      const meshes = new Set(m.meshes);
+      const blockers = new Set(m.blockers);
+      const worldLights = setWorld?.lights[m.world];
+      // In place: others hold these arrays too (the keypads add their doors to the blockers).
+      const drop = (list, gone) => list && list.splice(0, list.length, ...list.filter((o) => !gone.has(o)));
+      drop(worldLights, lights);
+      drop(player.blockers, blockers);
+      drop(bloom.meshes, glows);
+      drop(ao.hidden, meshes);
+      f = m.widen(m.widening + step * WIDEN_RANGE.step);
+      worldLights?.push(...m.lights);
+      player.blockers.push(...m.blockers);
+      bloom.add(m.glows);
+      ao.hidden.push(...m.meshes);
+    }
+    player.collider = buildCollider([level, ...rooms]);
+    setWorld?.(portals.world);
+    widenNote.textContent = `Cinema screen end: ${f.toFixed(2)}×`;
+    widenNote.style.display = '';
+    clearTimeout(widenNoteTimer);
+    widenNoteTimer = setTimeout(() => (widenNote.style.display = 'none'), 2500);
   });
 
   if (import.meta.env.DEV) window.__mt = { THREE, scene, camera, player, portals, renderer, ao, bloom, movies, intro: () => intro, keypads: () => keypads, setWorld: (w) => setWorld?.(w), sfx };

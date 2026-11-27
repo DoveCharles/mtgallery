@@ -46,7 +46,9 @@ const patched = new WeakSet();
 
 // Adds the zones under `objects` (or world boxes; `light` of the light reaches them) and
 // patches every standard material under `root`.
+// Returns the index of the first zone it adds, for setShadeZone.
 export function applyShadeZones(root, objects, light) {
+  const first = zoneCount;
   for (const o of objects) {
     if (zoneCount === MAX_ZONES) break;
     const b = o.isBox3 ? o : new THREE.Box3().setFromObject(o);
@@ -57,6 +59,13 @@ export function applyShadeZones(root, objects, light) {
   }
 
   patchMaterials(root);
+  return first;
+}
+
+// Moves zone `i` (from applyShadeZones) to `box`, keeping its light.
+export function setShadeZone(i, box) {
+  uniforms.shadeMin.value[i].copy(box.min).setY(-1e4);
+  uniforms.shadeMax.value[i].copy(box.max);
 }
 
 // Makes the surfaces in `box` (world space) that face `facing` (a world direction) pure black,

@@ -13,7 +13,7 @@ import { loadSentences } from './cards.js';
 // nothing is drawn or lit behind them: area lights cast no shadows and would shine
 // straight through it.)
 
-const INTERVALS = [1, 2, 0.5]; // seconds, left to right
+export const INTERVALS = [1, 2, 0.5]; // seconds, left to right (also the cinema's, see movie.js)
 const FONT = 'bold Georgia, "Times New Roman", serif';
 const CANVAS_W = 1024;
 const MARGIN = 0.1; // of the panel's width/height, kept clear of text
@@ -38,8 +38,7 @@ export async function addSentenceScreens(level, listener, world) {
   if (!mesh) return null;
   root.updateMatrixWorld(true);
   const sentences = await loadSentences();
-  tickBuffer ??= new THREE.AudioLoader().loadAsync('/audio/tick.mp3').catch(() => null);
-  const buffer = await tickBuffer;
+  const buffer = await loadTick();
   RectAreaLightUniformsLib.init();
 
   const pos = mesh.geometry.getAttribute('position');
@@ -56,23 +55,7 @@ export async function addSentenceScreens(level, listener, world) {
   const up = new THREE.Vector3(0, 1, 0);
   const right = new THREE.Vector3().crossVectors(up, front);
 
-  // The panels are the mesh's separate pieces (vertices joined by faces), left to right.
-  const parent = [...points.keys()];
-  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const index = mesh.geometry.index;
-  const tris = index ? index.count : pos.count;
-  for (let t = 0; t < tris; t += 3) {
-    const [a, b, c] = [0, 1, 2].map((k) => find(index ? index.getX(t + k) : t + k));
-    parent[b] = a;
-    parent[find(c)] = a;
-  }
-  const pieces = new Map();
-  points.forEach((p, i) => {
-    const k = find(i);
-    if (!pieces.has(k)) pieces.set(k, []);
-    pieces.get(k).push(p);
-  });
-  const groups = [...pieces.values()].sort((a, b) => a[0].dot(right) - b[0].dot(right));
+  const groups = panelPieces(mesh, points, right);
 
   const group = new THREE.Group();
   group.name = 'SentenceScreens';
@@ -150,6 +133,34 @@ export async function addSentenceScreens(level, listener, world) {
     },
     world,
   };
+}
+
+// The hi-hat tick (null if it won't load). Also the cinema's (see movie.js).
+export function loadTick() {
+  return (tickBuffer ??= new THREE.AudioLoader().loadAsync('/audio/tick.mp3').catch(() => null));
+}
+
+// The panels of a screens mesh: its separate pieces (vertices joined by faces), each as its
+// `points` (the mesh's vertices in world space), left to right along `right`. Also the
+// cinema's (see movie.js).
+export function panelPieces(mesh, points, right) {
+  const pos = mesh.geometry.getAttribute('position');
+  const parent = [...points.keys()];
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const index = mesh.geometry.index;
+  const tris = index ? index.count : pos.count;
+  for (let t = 0; t < tris; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => find(index ? index.getX(t + k) : t + k));
+    parent[b] = a;
+    parent[find(c)] = a;
+  }
+  const pieces = new Map();
+  points.forEach((p, i) => {
+    const k = find(i);
+    if (!pieces.has(k)) pieces.set(k, []);
+    pieces.get(k).push(p);
+  });
+  return [...pieces.values()].sort((a, b) => a[0].dot(right) - b[0].dot(right));
 }
 
 // Word-wrapped and centred, as big as fits (up to MAX_EM of the height). Also the movie's
