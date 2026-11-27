@@ -11,7 +11,7 @@ import { Bloom } from './bloom.js';
 import { softShadows } from './shadows.js';
 import { addCards } from './cards.js';
 import { addSentenceScreens } from './screens.js';
-import { addMovie, WIDEN_RANGE } from './movie.js';
+import { addMovie, WIDEN_RANGE, HEIGHT_RANGE } from './movie.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
 import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
@@ -835,18 +835,22 @@ async function start() {
     renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
   });
 
-  // DEBUG (remove before the final version, once the width is written into WIDEN in
-  // movie.js): - / = make the cinema's screen end narrower / wider (see movie.js), live,
-  // with the factor shown for a moment. It's remembered in this browser.
+  // DEBUG (remove before the final version, once the numbers are written into WIDEN and
+  // HEIGHT in movie.js): - / = make the cinema's screen end narrower / wider, [ / ] its three
+  // screens shorter / taller (see movie.js), live, with both factors shown for a moment.
+  // They're remembered in this browser.
   const WIDEN_KEYS = { Minus: -1, NumpadSubtract: -1, Equal: 1, NumpadAdd: 1 };
+  const HEIGHT_KEYS = { BracketLeft: -1, BracketRight: 1 };
   const widenNote = document.createElement('div');
   Object.assign(widenNote.style, { position: 'fixed', top: '12px', left: '12px', padding: '6px 10px', font: '14px system-ui, sans-serif', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: '4px', pointerEvents: 'none', zIndex: 10, display: 'none' });
   document.body.append(widenNote);
   let widenNoteTimer = 0;
   addEventListener('keydown', (e) => {
     const step = WIDEN_KEYS[e.code];
-    if (!step || !movies.length) return;
+    const lift = HEIGHT_KEYS[e.code];
+    if ((!step && !lift) || !movies.length) return;
     let f = 1;
+    let h = 1;
     for (const m of movies) {
       const lights = new Set(m.lights);
       const glows = new Set(m.glows);
@@ -859,7 +863,10 @@ async function start() {
       drop(player.blockers, blockers);
       drop(bloom.meshes, glows);
       drop(ao.hidden, meshes);
-      f = m.widen(m.widening + step * WIDEN_RANGE.step);
+      if (step) m.widen(m.widening + step * WIDEN_RANGE.step);
+      else m.heighten(m.height + lift * HEIGHT_RANGE.step);
+      f = m.widening;
+      h = m.height;
       worldLights?.push(...m.lights);
       player.blockers.push(...m.blockers);
       bloom.add(m.glows);
@@ -867,7 +874,7 @@ async function start() {
     }
     player.collider = buildCollider([level, ...rooms]);
     setWorld?.(portals.world);
-    widenNote.textContent = `Cinema screen end: ${f.toFixed(2)}×`;
+    widenNote.textContent = `Cinema screen end: ${f.toFixed(2)}× · screen height: ${h.toFixed(2)}×`;
     widenNote.style.display = '';
     clearTimeout(widenNoteTimer);
     widenNoteTimer = setTimeout(() => (widenNote.style.display = 'none'), 2500);

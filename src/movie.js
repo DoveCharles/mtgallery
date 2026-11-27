@@ -29,6 +29,11 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 const WIDEN = 1;
 const WIDEN_KEY = 'cinemaWiden';
 export const WIDEN_RANGE = { min: 0.5, max: 3, step: 0.05 };
+// How much taller the three screens are than the lobby's in proportion (1: the same shape).
+// DEBUG: the [ and ] keys change it (see main.js), kept under HEIGHT_KEY like WIDEN.
+const HEIGHT = 1;
+const HEIGHT_KEY = 'cinemaScreenHeight';
+export const HEIGHT_RANGE = { min: 0.3, max: 3, step: 0.05 };
 // Of the way from the cinema's back wall to the screen:
 const TRIGGER = 0.25; // the show starts
 const WALL_AT = 0.5; // the invisible wall
@@ -171,6 +176,7 @@ export async function addMovie(level, world, listener) {
   const colliderOriginal = collider.array.slice();
   const curtainBase = curtain && { position: curtain.position.clone(), quaternion: curtain.quaternion.clone(), scale: curtain.scale.clone() };
   let widen = Number(localStorage.getItem(WIDEN_KEY)) || WIDEN;
+  let tall = Number(localStorage.getItem(HEIGHT_KEY)) || HEIGHT;
 
   // Stretches everything sideways about the middle of the screen by `f` (see the top).
   const stretch = (f) => {
@@ -278,12 +284,12 @@ export async function addMovie(level, world, listener) {
     const lights = [];
 
     // The three screens: the lobby's, turned to face the room, scaled to span PANEL_FILL of
-    // the screen's width and centred on it.
+    // the screen's width and centred on it, `tall` times as tall as that makes them.
     const k = (width * PANEL_FILL) / templateWidth;
     const place = new THREE.Matrix4()
       .makeTranslation(box.getCenter(new THREE.Vector3()))
       .multiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(templateFront, front)))
-      .multiply(new THREE.Matrix4().makeScale(k, k, k))
+      .multiply(new THREE.Matrix4().makeScale(k, k * tall, k))
       .multiply(new THREE.Matrix4().makeTranslation(templateBox.getCenter(new THREE.Vector3()).negate()));
     const screens = new THREE.Mesh(template.geometry, template.material);
     screens.name = 'MovieScreens';
@@ -566,6 +572,16 @@ export async function addMovie(level, world, listener) {
       localStorage.setItem(WIDEN_KEY, String(widen));
       rebuild();
       return widen;
+    },
+    // How much taller the screens are; heighten(f) sets it (within HEIGHT_RANGE) and rebuilds.
+    get height() {
+      return tall;
+    },
+    heighten(f) {
+      tall = Math.round(THREE.MathUtils.clamp(f, HEIGHT_RANGE.min, HEIGHT_RANGE.max) * 100) / 100;
+      localStorage.setItem(HEIGHT_KEY, String(tall));
+      rebuild();
+      return tall;
     },
     // `here`: the player is in this world; `player` for how far in they are.
     update(dt, here, player) {
