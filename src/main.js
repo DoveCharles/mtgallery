@@ -284,16 +284,13 @@ function addSky() {
 }
 
 // A sun for one world, its shadow camera fitted to that world's level.
+const suns = new Map(); // level root -> its sun
 function addSun(levelRoot, mapSize) {
-  const bounds = new THREE.Box3().setFromObject(levelRoot);
-  const center = bounds.getCenter(new THREE.Vector3());
-  const radius = bounds.getBoundingSphere(new THREE.Sphere()).radius;
   const sun = new THREE.DirectionalLight(0xfff1dc, 4);
-  sun.position.copy(center).addScaledVector(SUN_DIR, radius * 2);
-  sun.target.position.copy(center);
   sun.castShadow = true;
   sun.shadow.mapSize.set(mapSize, mapSize);
-  Object.assign(sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: radius, far: radius * 3 });
+  suns.set(levelRoot, sun);
+  fitSun(levelRoot);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
@@ -301,6 +298,21 @@ function addSun(levelRoot, mapSize) {
     if (o.isMesh) o.castShadow = o.receiveShadow = true;
   });
   return sun;
+}
+
+// (Re)fits a world's sun's shadow camera to its level, as it is now: a level that's been
+// stretched (the cinema) would otherwise poke out of it, and the sun shine straight in there.
+function fitSun(levelRoot) {
+  const sun = suns.get(levelRoot);
+  if (!sun) return;
+  const bounds = new THREE.Box3().setFromObject(levelRoot);
+  const center = bounds.getCenter(new THREE.Vector3());
+  const radius = bounds.getBoundingSphere(new THREE.Sphere()).radius;
+  sun.position.copy(center).addScaledVector(SUN_DIR, radius * 2);
+  sun.target.position.copy(center);
+  sun.target.updateMatrixWorld();
+  Object.assign(sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, near: radius, far: radius * 3 });
+  sun.shadow.camera.updateProjectionMatrix();
 }
 
 // The glow of a TV screen showing static: a wide spotlight just in front of the screen, out
@@ -677,6 +689,7 @@ async function start() {
   for (const m of movies) player.blockers.push(...m.blockers);
   // The cinema (see movie.js) has reshaped its level's collider geometry.
   if (movies.length) player.collider = buildCollider([level, ...rooms]);
+  for (const l of [level, ...rooms]) fitSun(l.root); // around the stretched cinema
   const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv)))).filter(Boolean);
   for (const b of bulbs) setWorld?.lights[b.world]?.push(b.light);
   const tvLights = tvScreens.map(tvLight);
@@ -873,6 +886,7 @@ async function start() {
       ao.hidden.push(...m.meshes);
     }
     player.collider = buildCollider([level, ...rooms]);
+    for (const l of [level, ...rooms]) fitSun(l.root);
     setWorld?.(portals.world);
     widenNote.textContent = `Cinema screen end: ${f.toFixed(2)}× · height: ${h.toFixed(2)}×`;
     widenNote.style.display = '';

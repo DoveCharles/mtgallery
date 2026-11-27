@@ -53,6 +53,7 @@ const BACK_RAY = 3; // m out from the screen the search for the back wall starts
 const OVERLAP = 0.4;
 const CANVAS_W = 1024;
 const PANEL_FILL = 0.85; // the three screens together span this much of the old screen's width (clear of the open curtains)
+const SIDE_SLACK = 0.5; // m the shade zone reaches past the side walls
 const CEILING_SLACK = 1; // m the shade zone reaches above the ceiling (measured out from the screen; it rises a little to the wall)
 const OFFSET = 0.01; // m the text floats off the screens
 const GLOW = 3; // each screen's area light at full (it fades in with the curtains)
@@ -345,9 +346,26 @@ export async function addMovie(level, world, listener) {
     seats.y = midAt(seats.dot(inward));
     const seatSides = [right, right.clone().negate()].map((d) => hit(seats, d) ?? sides[d === right ? 0 : 1]);
     // (On past the screen to the wall behind it, which shows now the screens don't cover it.)
+    // And the side walls right at the screen wall, low and up by the ceiling (the corners
+    // there flare out past where they're measured above), and the curtains (both sides).
+    const corners = [];
+    for (const y of [box.min.y + 0.5, ceiling - 1]) {
+      const at = center.clone().setY(y).addScaledVector(front, 0.3);
+      for (const d of [right, right.clone().negate()]) { const p = hit(at, d); if (p) corners.push(p); }
+    }
+    // (And the ceiling right there too: it rises to the screen wall, steeply when heightened.)
+    const top = hit(center.clone().setY(box.min.y + 0.5).addScaledVector(front, 0.3), up);
+    if (top) corners.push(top.setY(top.y + CEILING_SLACK));
     const room = new THREE.Box3()
-      .setFromPoints([...sides, ...seatSides, back, center.clone().addScaledVector(front, -1)])
+      .setFromPoints([...sides, ...seatSides, ...corners, back, center.clone().addScaledVector(front, -1)])
       .expandByPoint(center.clone().setY(ceiling + CEILING_SLACK));
+    if (curtain) {
+      const cb = new THREE.Box3().setFromObject(curtain);
+      const mid = center.dot(right);
+      for (const c of [cb.min, cb.max]) room.expandByPoint(c.clone().addScaledVector(right, 2 * (mid - c.dot(right)))).expandByPoint(c);
+    }
+    // A little past the walls sideways too (and a wall's own thickness).
+    room.expandByVector(new THREE.Vector3(Math.abs(right.x), 0, Math.abs(right.z)).multiplyScalar(SIDE_SLACK));
     room.min.y = Math.min(room.min.y, box.min.y - 1); // down to the stage, below the screen's foot
     if (zone === null) zone = applyShadeZones(root, [room], DARK);
     else setShadeZone(zone, room);
