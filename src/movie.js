@@ -21,7 +21,8 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // The screen end can be made wider (see widen()): the room's geometry is stretched sideways,
 // not at all at the back wall and by the whole factor from the stage's front on (the stage,
 // curtains and screens just get wider), in between in proportion, so the side walls flare
-// out towards the screen. Everything else (the strips, the uplights, the curtains, the
+// out towards the screen. The back wall itself is narrowed too, to just past its doorways
+// (BACK_PAST_DOORS), for more of a wedge. Everything else (the strips, the uplights, the curtains, the
 // invisible wall, the shade zone) is measured off the stretched room, so it follows.
 
 // How much wider the screen end is (1: as modelled). DEBUG: the 1 and 2 keys change it (see
@@ -34,6 +35,10 @@ export const WIDEN_RANGE = { min: 0.5, max: 3, step: 0.05 };
 // stage's front on, so the ceiling rises towards the screen. DEBUG: the 3 and 4 keys change
 // it (see main.js), kept under HEIGHT_KEY like WIDEN.
 const HEIGHT = 1;
+// The entrance end's side walls are pulled in to this far (m) past the outer edge of the
+// doorways on each side, so the room fans out from there to the screen (null: as modelled).
+// Between the doorways nothing moves.
+const BACK_PAST_DOORS = 1;
 const HEIGHT_KEY = 'cinemaHeighten';
 export const HEIGHT_RANGE = { min: 0.5, max: 3, step: 0.05 };
 // Of the way from the cinema's back wall to the screen:
@@ -161,6 +166,30 @@ export async function addMovie(level, world, listener) {
     const [a1, , y1] = path[i];
     return [Math.max(y0, y1), THREE.MathUtils.clamp((y0 - y1) / (a0 - a1), -0.5, 0.5)];
   };
+  // The doorways in the back wall, for BACK_PAST_DOORS: on each side (right, then left) how
+  // far out the outermost one reaches and how far out the side wall is, there (1.5 m up,
+  // looking for gaps a little in front of the wall).
+  const narrow = [1, -1].map((sign) => {
+    if (BACK_PAST_DOORS === null || !path.length) return null;
+    const dir = right.clone().multiplyScalar(sign);
+    const from = center.clone().addScaledVector(inward, start + 0.5 - center.dot(inward));
+    from.y = floorAt(start + 0.5)[0] + 1.5;
+    const seen = (h) => {
+      for (let o = h.object; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    };
+    const wallHit = hitAll(from, dir).find(seen);
+    if (!wallHit) return null;
+    const wall = wallHit.distance;
+    let doors = -1;
+    for (let l = 0; l < wall; l += 0.05) {
+      const probe = from.clone().addScaledVector(dir, l);
+      if (!hitAll(probe, front, 1.5).some(seen)) doors = l;
+    }
+    const edge = doors + BACK_PAST_DOORS;
+    if (doors < 0 || edge >= wall) return null;
+    return { doors, k: BACK_PAST_DOORS / (wall - doors) };
+  });
   // The floor runs up to the stage's front, if there is one, else the screen's wall.
   const stage = root.getObjectByName('Stage');
   const stageBox = stage && new THREE.Box3().setFromObject(stage);
@@ -200,25 +229,37 @@ export async function addMovie(level, world, listener) {
     const t = (d) => THREE.MathUtils.clamp((d - start) / span, 0, 1);
     const ramp = (d) => (d > start && d < floorEnd ? 1 / span : 0); // t's slope along `inward`
     const scaleAt = (d) => 1 + (f - 1) * t(d);
-    const slopeAt = (d) => (f - 1) * ramp(d); // of scaleAt along `inward`
     const liftAt = (d) => 1 + (v - 1) * t(d);
     const p = new THREE.Vector3();
     const n = new THREE.Vector3();
     const offset = new THREE.Vector3();
-    // Moves `p` (world space). Returns, before: its distance in, its distance out from the
-    // middle, how far above the floor (0 if not), the vertical stretch there, and the slope
-    // of the lift along `inward` per unit up (for the normals).
+    // Across, at the back wall (and on in, fading out towards the stage): squeezed in past
+    // the doorways, see BACK_PAST_DOORS. [where to, its rate] for `l` out from the middle.
+    const squeeze = (l) => {
+      const n = narrow[l < 0 ? 1 : 0];
+      const a = Math.abs(l);
+      if (!n || a <= n.doors) return [l, 1];
+      return [Math.sign(l) * (n.doors + (a - n.doors) * n.k), n.k];
+    };
+    // Moves `p` (world space). Returns, before: its distance in, the stretch across and the
+    // slope of the shift across along `inward` (for the normals), the vertical stretch
+    // there, and the slope of the lift along `inward` per unit up.
     const move = (p) => {
       const d = p.dot(inward);
       const l = offset.copy(p).sub(center).dot(right);
-      p.addScaledVector(right, l * (scaleAt(d) - 1));
+      // (Only from the back wall's inner face on: not the lobby beyond it.)
+      const [bl, bs] = d >= start - 0.05 ? squeeze(l) : [l, 1];
+      const td = t(d);
+      p.addScaledVector(right, THREE.MathUtils.lerp(bl, f * l, td) - l);
+      const s = THREE.MathUtils.lerp(bs, f, td);
+      const q = (f * l - bl) * ramp(d);
       const [floor, rake] = floorAt(d);
       const h = Math.max(0, p.y - floor);
       const sv = h > 0 ? liftAt(d) : 1;
       p.y += h * (sv - 1);
       // d(lift)/d(inward) = rake·(1 - sv) + h·sv'
       const g = h > 0 ? rake * (1 - sv) + h * (v - 1) * ramp(d) : 0;
-      return [d, l, sv, g];
+      return [d, s, q, sv, g];
     };
     const toLocal = new THREE.Matrix4();
     const normalToWorld = new THREE.Matrix3();
@@ -232,12 +273,11 @@ export async function addMovie(level, world, listener) {
       normalToLocal.setFromMatrix4(mesh.matrixWorld).transpose();
       for (let i = 0; i < pa.count; i++) {
         p.fromArray(position, i * 3).applyMatrix4(mesh.matrixWorld);
-        const [d, l, sv, g] = move(p);
+        const [, s, q, sv, g] = move(p);
         p.applyMatrix4(toLocal).toArray(pa.array, i * 3);
         if (!normal) continue;
         // Normals by the inverse transpose of the stretch: in (right, up, inward), across
         // shrinks by the scale, and the flare (the scale's slope) tips them in or out.
-        const s = scaleAt(d);
         n.fromArray(normal, i * 3).applyMatrix3(normalToWorld).normalize();
         const nr = n.dot(right);
         const nu = n.dot(up);
@@ -245,7 +285,7 @@ export async function addMovie(level, world, listener) {
         n.set(0, 0, 0)
           .addScaledVector(right, nr / s)
           .addScaledVector(up, nu / sv)
-          .addScaledVector(inward, ni - (l * slopeAt(d) * nr) / s - (g * nu) / sv);
+          .addScaledVector(inward, ni - (q * nr) / s - (g * nu) / sv);
         n.applyMatrix3(normalToLocal).normalize().toArray(na.array, i * 3);
       }
       pa.needsUpdate = true;

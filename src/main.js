@@ -675,8 +675,8 @@ async function start() {
   const movies = (await Promise.all([level, ...rooms].map((l, i) => addMovie(l, worldNames[i], listener)))).filter(Boolean);
   for (const m of movies) for (const l of m.lights) setWorld?.lights[m.world]?.push(l);
   for (const m of movies) player.blockers.push(...m.blockers);
-  // A widened cinema (see movie.js) has stretched its level's collider geometry.
-  if (movies.some((m) => m.widening !== 1 || m.height !== 1)) player.collider = buildCollider([level, ...rooms]);
+  // The cinema (see movie.js) has reshaped its level's collider geometry.
+  if (movies.length) player.collider = buildCollider([level, ...rooms]);
   const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv)))).filter(Boolean);
   for (const b of bulbs) setWorld?.lights[b.world]?.push(b.light);
   const tvLights = tvScreens.map(tvLight);
