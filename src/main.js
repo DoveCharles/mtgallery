@@ -11,7 +11,8 @@ import { Bloom } from './bloom.js';
 import { softShadows } from './shadows.js';
 import { addCards } from './cards.js';
 import { addSentenceScreens } from './screens.js';
-import { addMovie, WIDEN_RANGE, HEIGHT_RANGE } from './movie.js';
+import { addMovie } from './movie.js';
+import { metalFloor } from './floor.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
 import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
@@ -45,6 +46,11 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.NeutralToneMapping;
 document.body.prepend(renderer.domElement);
 
+// The cinema's foyer (room 5555 left) used to have the lobby's sentence screens on its wall
+// (see screens.js); it's just a foyer with doors now. true brings them back.
+const FOYER_SCREENS = false;
+// Rooms whose "Floor" material is zigzag metal strips (see floor.js).
+const METAL_FLOORS = new Set(['room5555-left']);
 const FLOOR_FADE = 2.5; // seconds
 const DROP_LATE = 1.5; // s: on a slow first load the drop's sound may still start this far into the drop
 const SKY_LIGHT = 0.08; // the Sky shader is very bright HDR
@@ -611,6 +617,7 @@ async function start() {
     };
     setWorld.lights = worldLights;
     rooms.forEach((room, i) => {
+      if (METAL_FLOORS.has(roomNames[i])) metalFloor(room.root); // (before the shade zones patch it)
       const shade = SHADE[roomNames[i]];
       const ceiling = shade && room.root.getObjectByName(shade.under);
       const entrance = shade?.entrance && room.portals.find((p) => p.id.endsWith('Entrance'))?.mesh;
@@ -675,7 +682,15 @@ async function start() {
   const cards = (await Promise.all([level, ...rooms].map((l) => addCards(l.root)))).filter(Boolean);
   const worldNames = [isStart ? 'start' : undefined, ...roomNames];
   const screens = (
-    await Promise.all([level, ...rooms].map((l, i) => addSentenceScreens(l, listener, worldNames[i])))
+    await Promise.all(
+      [level, ...rooms].map((l, i) => {
+        // (The cinema still copies the panels for its own screens, see movie.js.)
+        const foyer = !FOYER_SCREENS && l.root.getObjectByName('CardMovie') && l.root.getObjectByName('CardScreens');
+        if (!foyer) return addSentenceScreens(l, listener, worldNames[i]);
+        foyer.visible = false;
+        return null;
+      }),
+    )
   ).filter(Boolean);
   // The screens' area lights belong to their world, like its other lights.
   for (const s of screens) {
@@ -687,9 +702,6 @@ async function start() {
   const movies = (await Promise.all([level, ...rooms].map((l, i) => addMovie(l, worldNames[i], listener)))).filter(Boolean);
   for (const m of movies) for (const l of m.lights) setWorld?.lights[m.world]?.push(l);
   for (const m of movies) player.blockers.push(...m.blockers);
-  // The cinema (see movie.js) has reshaped its level's collider geometry.
-  if (movies.length) player.collider = buildCollider([level, ...rooms]);
-  for (const l of [level, ...rooms]) fitSun(l.root); // around the stretched cinema
   const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv)))).filter(Boolean);
   for (const b of bulbs) setWorld?.lights[b.world]?.push(b.light);
   const tvLights = tvScreens.map(tvLight);
@@ -846,52 +858,6 @@ async function start() {
     portals.world = room;
     setWorld?.(room);
     renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
-  });
-
-  // DEBUG (remove before the final version, once the numbers are written into WIDEN and
-  // HEIGHT in movie.js): 1 / 2 make the cinema's screen end narrower / wider, 3 / 4 lower /
-  // higher (see movie.js), live, with both factors shown for a moment. (Number keys, easy to
-  // pass on to someone who isn't used to the keyboard.) They're remembered in this browser.
-  const WIDEN_KEYS = { Digit1: -1, Numpad1: -1, Digit2: 1, Numpad2: 1 };
-  const HEIGHT_KEYS = { Digit3: -1, Numpad3: -1, Digit4: 1, Numpad4: 1 };
-  const widenNote = document.createElement('div');
-  Object.assign(widenNote.style, { position: 'fixed', top: '12px', left: '12px', padding: '6px 10px', font: '14px system-ui, sans-serif', color: '#fff', background: 'rgba(0,0,0,0.6)', borderRadius: '4px', pointerEvents: 'none', zIndex: 10, display: 'none' });
-  document.body.append(widenNote);
-  let widenNoteTimer = 0;
-  addEventListener('keydown', (e) => {
-    const step = WIDEN_KEYS[e.code];
-    const lift = HEIGHT_KEYS[e.code];
-    if ((!step && !lift) || !movies.length) return;
-    let f = 1;
-    let h = 1;
-    for (const m of movies) {
-      const lights = new Set(m.lights);
-      const glows = new Set(m.glows);
-      const meshes = new Set(m.meshes);
-      const blockers = new Set(m.blockers);
-      const worldLights = setWorld?.lights[m.world];
-      // In place: others hold these arrays too (the keypads add their doors to the blockers).
-      const drop = (list, gone) => list && list.splice(0, list.length, ...list.filter((o) => !gone.has(o)));
-      drop(worldLights, lights);
-      drop(player.blockers, blockers);
-      drop(bloom.meshes, glows);
-      drop(ao.hidden, meshes);
-      if (step) m.widen(m.widening + step * WIDEN_RANGE.step);
-      else m.heighten(m.height + lift * HEIGHT_RANGE.step);
-      f = m.widening;
-      h = m.height;
-      worldLights?.push(...m.lights);
-      player.blockers.push(...m.blockers);
-      bloom.add(m.glows);
-      ao.hidden.push(...m.meshes);
-    }
-    player.collider = buildCollider([level, ...rooms]);
-    for (const l of [level, ...rooms]) fitSun(l.root);
-    setWorld?.(portals.world);
-    widenNote.textContent = `Cinema screen end: ${f.toFixed(2)}× · height: ${h.toFixed(2)}×`;
-    widenNote.style.display = '';
-    clearTimeout(widenNoteTimer);
-    widenNoteTimer = setTimeout(() => (widenNote.style.display = 'none'), 2500);
   });
 
   if (import.meta.env.DEV) window.__mt = { THREE, scene, camera, player, portals, renderer, ao, bloom, movies, intro: () => intro, keypads: () => keypads, setWorld: (w) => setWorld?.(w), sfx };

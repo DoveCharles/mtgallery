@@ -9,50 +9,31 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // and their text behaves like the lobby's for now: each panel works through its own shuffle
 // of the sentences, a new one every INTERVALS seconds, with a tick (see screens.js). The
 // "Curtains" in front of them (one side in the .blend, mirrored here to the other side) start
-// shut, lit by a row of UPLIGHT lamps on the floor in front of them. Once you're TRIGGER of the
+// shut, lit from the front by a row of CURTAIN_LIGHT spots. Once you're TRIGGER of the
 // way from the cinema's back wall to the screen the show starts by itself: the house lights
-// (the uplights and the floor strips) dim over DIM_TIME, then the curtains part over
+// (the curtain lights and the floor strips) dim over DIM_TIME, then the curtains part over
 // OPEN_TIME, then the screens start. They only run while you're in the room. An invisible
 // wall WALL_AT of the way down keeps you back from the screen.
 // The cinema is dark (a shade zone, see shade.js, from its back wall to the screen): what
-// lights it is the screens' glow, once the curtains part, the uplights, and a strip of light
+// lights it is the screens' glow, once the curtains part, the curtain lights, and a strip of light
 // along the floor down each side, SIDE_INSET m in from the side walls.
-//
-// The screen end can be made wider (see widen()): the room's geometry is stretched sideways,
-// not at all at the back wall and by the whole factor from the stage's front on (the stage,
-// curtains and screens just get wider), in between in proportion, so the side walls flare
-// out towards the screen. The back wall itself is narrowed too, to just past its doorways
-// (BACK_PAST_DOORS), for more of a wedge. Everything else (the strips, the uplights, the curtains, the
-// invisible wall, the shade zone) is measured off the stretched room, so it follows.
 
-// How much wider the screen end is (1: as modelled). DEBUG: the 1 and 2 keys change it (see
-// main.js), kept in localStorage under WIDEN_KEY until it's settled and written in here.
-const WIDEN = 1;
-const WIDEN_KEY = 'cinemaWiden';
-export const WIDEN_RANGE = { min: 0.5, max: 3, step: 0.05 };
-// How much taller the screen end is (1: as modelled), the same way: the room's height above
-// its floor is stretched, not at all at the back wall and by the whole factor from the
-// stage's front on, so the ceiling rises towards the screen. DEBUG: the 3 and 4 keys change
-// it (see main.js), kept under HEIGHT_KEY like WIDEN.
-const HEIGHT = 1;
-// The entrance end's side walls are pulled in to this far (m) past the outer edge of the
-// doorways on each side, so the room fans out from there to the screen (null: as modelled).
-// Between the doorways nothing moves.
-const BACK_PAST_DOORS = 1;
-const HEIGHT_KEY = 'cinemaHeighten';
-export const HEIGHT_RANGE = { min: 0.5, max: 3, step: 0.05 };
+
 // Of the way from the cinema's back wall to the screen:
 const TRIGGER = 0.25; // the show starts
 const WALL_AT = 0.5; // the invisible wall
 const DIM_TIME = 3; // s
 const OPEN_TIME = 6; // s
-const STRIP_DIM = 0.15; // of the floor strips' light left once the house lights are down (the uplights go right out)
+const STRIP_DIM = 0.15; // of the floor strips' light left once the house lights are down (the curtain lights go right out)
 const BACK_RAY = 3; // m out from the screen the search for the back wall starts (past the curtain rail)
 // Closed, each curtain reaches this far past the middle of the screen (m), so the two overlap
 // and no sliver shows between their folds. Open, they're as they are in the .blend.
 const OVERLAP = 0.4;
 const CANVAS_W = 1024;
 const PANEL_FILL = 0.85; // the three screens together span this much of the old screen's width (clear of the open curtains)
+// m the shade zone reaches back past the back wall's inner face: through the doorways in it
+// (the wall's that thick), to the foyer's own zone, so the doorways aren't lit by the sky.
+const BACK_SLACK = 7;
 const SIDE_SLACK = 0.5; // m the shade zone reaches past the side walls
 const CEILING_SLACK = 1; // m the shade zone reaches above the ceiling (measured out from the screen; it rises a little to the wall)
 const OFFSET = 0.01; // m the text floats off the screens
@@ -66,11 +47,12 @@ const DARK = 0.01; // of the sky and bounce light that reaches into the cinema
 const SIDE_INSET = 0.5; // m
 const STRIP = { width: 0.06, height: 0.03, color: 0xffa24a }; // m; the glowing strip itself
 const STRIP_LIGHT = { height: 0.25, intensity: 6, tilt: 0.35 }; // its area light (m tall, tilt of its face from straight down, in turns of 90°)
-// The lamps on the floor shining up the closed curtains: `out` m in front of them, evenly
-// spaced across the pair of them (half a gap in from each end), aimed `aim` of the way up.
-// They graze the curtains: the closer in, the lower down the light starts.
-const UPLIGHT = { count: 8, out: 0.12, below: 0.45, aim: 0.85, intensity: 20, decay: 1, angle: 0.4, penumbra: 0.6, color: 0xffc27a };
-const LAMP = { radius: 0.07, height: 0.1 }; // m; the lamp itself, a can with a glowing lens on top
+// The spots on the closed curtains, lighting them from the front like the Red Room's: hidden
+// up by the ceiling (`below` m under it), `out` m in front of them, evenly spaced across the
+// pair of them (half a gap in from each end), each aimed `aim` of the way up what shows of
+// them (above the stage), its beam cut off `cut` of the way up: the bottom of the curtains
+// stays dark, under a soft scalloped edge that the folds make wavy.
+const CURTAIN_LIGHT = { count: 12, out: 4, below: 0.02, aim: 0.8, cut: 0.33, intensity: 12, decay: 1, penumbra: 0.4, color: 0xffd8b0 };
 // The curtains are velvet: their colour from the .blend, a little deeper (BODY of it), with
 // a sheen of it (lighter, see velvet()) that glows where the light grazes the pile, and a
 // grain to the pile, a PILE px tile repeated PILE_REPEAT times across them (their UVs span
@@ -96,8 +78,7 @@ export async function addMovie(level, world, listener) {
   RectAreaLightUniformsLib.init();
 
   // Axes as in screens.js: `front` out of the screen (its thin horizontal axis, towards the
-  // entrance), `right` as seen by someone facing it. Widening keeps them, and the screen's
-  // middle, where they are.
+  // entrance), `right` as seen by someone facing it.
   const box0 = new THREE.Box3().setFromObject(screen);
   const size0 = box0.getSize(new THREE.Vector3());
   const center = box0.getCenter(new THREE.Vector3());
@@ -124,8 +105,7 @@ export async function addMovie(level, world, listener) {
   // The back wall: walk out from the screen in STEPs, keeping HIGH of the way from the floor
   // to the ceiling (both slope with the rake; that high, above the doorways into the
   // cinema), until a wall (not the floor or ceiling) is in the way. `path` keeps the height
-  // at each step, for midAt() below. Or else the level's entrance. (Down the middle, which
-  // widening leaves as it is.)
+  // at each step, for midAt() below. Or else the level's entrance. (Down the middle.)
   const STEP = 0.5;
   const HIGH = 0.85;
   const path = [];
@@ -155,48 +135,12 @@ export async function addMovie(level, world, listener) {
     const [a1, y1] = path[i];
     return THREE.MathUtils.lerp(y0, y1, (a0 - along) / (a0 - a1));
   };
-  // The floor down the middle, `along` of the way in, and its slope (along `inward`). Where it
-  // steps (up onto the stage), the higher of the samples either side: a point on the stage
-  // or its face is never above the floor, so heightening leaves the stage as it is.
-  const floorAt = (along) => {
-    if (!path.length) return [box0.min.y, 0];
-    const i = path.findIndex(([a]) => a <= along);
-    if (i < 0) return [path[path.length - 1][2], 0];
-    if (i === 0) return [path[0][2], 0];
-    const [a0, , y0] = path[i - 1];
-    const [a1, , y1] = path[i];
-    return [Math.max(y0, y1), THREE.MathUtils.clamp((y0 - y1) / (a0 - a1), -0.5, 0.5)];
-  };
-  // The doorways in the back wall, for BACK_PAST_DOORS: on each side (right, then left) how
-  // far out the outermost one reaches and how far out the side wall is, there (1.5 m up,
-  // looking for gaps a little in front of the wall).
-  const narrow = [1, -1].map((sign) => {
-    if (BACK_PAST_DOORS === null || !path.length) return null;
-    const dir = right.clone().multiplyScalar(sign);
-    const from = center.clone().addScaledVector(inward, start + 0.5 - center.dot(inward));
-    from.y = floorAt(start + 0.5)[0] + 1.5;
-    const seen = (h) => {
-      for (let o = h.object; o; o = o.parent) if (!o.visible) return false;
-      return true;
-    };
-    const wallHit = hitAll(from, dir).find(seen);
-    if (!wallHit) return null;
-    const wall = wallHit.distance;
-    let doors = -1;
-    for (let l = 0; l < wall; l += 0.05) {
-      const probe = from.clone().addScaledVector(dir, l);
-      if (!hitAll(probe, front, 1.5).some(seen)) doors = l;
-    }
-    const edge = doors + BACK_PAST_DOORS;
-    if (doors < 0 || edge >= wall) return null;
-    return { doors, k: BACK_PAST_DOORS / (wall - doors) };
-  });
   // The floor runs up to the stage's front, if there is one, else the screen's wall.
   const stage = root.getObjectByName('Stage');
   const stageBox = stage && new THREE.Box3().setFromObject(stage);
   const floorEnd = stage ? Math.min(stageBox.min.dot(inward), stageBox.max.dot(inward)) : center.dot(inward) - screenDepth / 2;
 
-  // The lobby's screens, the template for the cinema's (in world space; the lobby isn't widened).
+  // The lobby's screens, the template for the cinema's (in world space).
   const templatePoints = [];
   const tpos = template.geometry.getAttribute('position');
   for (let i = 0; i < tpos.count; i++) templatePoints.push(new THREE.Vector3().fromBufferAttribute(tpos, i).applyMatrix4(template.matrixWorld));
@@ -208,121 +152,7 @@ export async function addMovie(level, world, listener) {
   const templatePieces = panelPieces(template, templatePoints, templateRight).slice(0, INTERVALS.length);
   const templateWidth = Math.abs(templateSize.dot(templateRight));
 
-  // Widening: the room as modelled (geometry and collider), to stretch afresh each time.
-  const originals = [];
-  const seen = new Set();
-  root.traverse((o) => {
-    if (!o.isMesh || o === curtain) return;
-    if (seen.has(o.geometry)) o.geometry = o.geometry.clone(); // each stretched in its own place
-    seen.add(o.geometry);
-    originals.push({ mesh: o, position: o.geometry.attributes.position.array.slice(), normal: o.geometry.attributes.normal?.array.slice() });
-  });
-  const collider = level.colliderGeometry.attributes.position;
-  const colliderOriginal = collider.array.slice();
-  const curtainBase = curtain && { position: curtain.position.clone(), quaternion: curtain.quaternion.clone(), scale: curtain.scale.clone() };
-  let widen = Number(localStorage.getItem(WIDEN_KEY)) || WIDEN;
-  let tall = Number(localStorage.getItem(HEIGHT_KEY)) || HEIGHT;
-
-  // Stretches everything sideways about the middle of the screen by `f`, and upwards from the
-  // floor by `v` (see the top).
-  const stretch = (f, v) => {
-    const span = floorEnd - start;
-    const t = (d) => THREE.MathUtils.clamp((d - start) / span, 0, 1);
-    const ramp = (d) => (d > start && d < floorEnd ? 1 / span : 0); // t's slope along `inward`
-    const scaleAt = (d) => 1 + (f - 1) * t(d);
-    const liftAt = (d) => 1 + (v - 1) * t(d);
-    const p = new THREE.Vector3();
-    const n = new THREE.Vector3();
-    const offset = new THREE.Vector3();
-    // Across, at the back wall (and on in, fading out towards the stage): squeezed in past
-    // the doorways, see BACK_PAST_DOORS. [where to, its rate] for `l` out from the middle.
-    const squeeze = (l) => {
-      const n = narrow[l < 0 ? 1 : 0];
-      const a = Math.abs(l);
-      if (!n || a <= n.doors) return [l, 1];
-      return [Math.sign(l) * (n.doors + (a - n.doors) * n.k), n.k];
-    };
-    // Moves `p` (world space). Returns, before: its distance in, the stretch across and the
-    // slope of the shift across along `inward` (for the normals), the vertical stretch
-    // there, and the slope of the lift along `inward` per unit up.
-    const move = (p) => {
-      const d = p.dot(inward);
-      const l = offset.copy(p).sub(center).dot(right);
-      // (Only from the back wall's inner face on: not the lobby beyond it.)
-      const [bl, bs] = d >= start - 0.05 ? squeeze(l) : [l, 1];
-      const td = t(d);
-      p.addScaledVector(right, THREE.MathUtils.lerp(bl, f * l, td) - l);
-      const s = THREE.MathUtils.lerp(bs, f, td);
-      const q = (f * l - bl) * ramp(d);
-      const [floor, rake] = floorAt(d);
-      const h = Math.max(0, p.y - floor);
-      const sv = h > 0 ? liftAt(d) : 1;
-      p.y += h * (sv - 1);
-      // d(lift)/d(inward) = rake·(1 - sv) + h·sv'
-      const g = h > 0 ? rake * (1 - sv) + h * (v - 1) * ramp(d) : 0;
-      return [d, s, q, sv, g];
-    };
-    const toLocal = new THREE.Matrix4();
-    const normalToWorld = new THREE.Matrix3();
-    const normalToLocal = new THREE.Matrix3();
-    for (const { mesh, position, normal } of originals) {
-      const g = mesh.geometry;
-      const pa = g.attributes.position;
-      const na = g.attributes.normal;
-      toLocal.copy(mesh.matrixWorld).invert();
-      normalToWorld.getNormalMatrix(mesh.matrixWorld);
-      normalToLocal.setFromMatrix4(mesh.matrixWorld).transpose();
-      for (let i = 0; i < pa.count; i++) {
-        p.fromArray(position, i * 3).applyMatrix4(mesh.matrixWorld);
-        const [, s, q, sv, g] = move(p);
-        p.applyMatrix4(toLocal).toArray(pa.array, i * 3);
-        if (!normal) continue;
-        // Normals by the inverse transpose of the stretch: in (right, up, inward), across
-        // shrinks by the scale, and the flare (the scale's slope) tips them in or out.
-        n.fromArray(normal, i * 3).applyMatrix3(normalToWorld).normalize();
-        const nr = n.dot(right);
-        const nu = n.dot(up);
-        const ni = n.dot(inward);
-        n.set(0, 0, 0)
-          .addScaledVector(right, nr / s)
-          .addScaledVector(up, nu / sv)
-          .addScaledVector(inward, ni - (q * nr) / s - (g * nu) / sv);
-        n.applyMatrix3(normalToLocal).normalize().toArray(na.array, i * 3);
-      }
-      pa.needsUpdate = true;
-      if (na) na.needsUpdate = true;
-      g.computeBoundingBox();
-      g.computeBoundingSphere();
-    }
-    for (let i = 0; i < collider.count; i++) {
-      p.fromArray(colliderOriginal, i * 3);
-      move(p);
-      p.toArray(collider.array, i * 3);
-    }
-    collider.needsUpdate = true;
-    // The curtains (beyond the stage's front, so stretched evenly): their outer edge (their
-    // origin) moves out, and they're as much longer (along their local z, see below).
-    if (curtain) {
-      const parent = curtain.parent;
-      const edge = parent.localToWorld(curtainBase.position.clone());
-      const s = scaleAt(edge.dot(inward));
-      const sv = liftAt(edge.dot(inward));
-      // They hang above the stage (no lift below its floor): their origin rises with the
-      // room, and they're as much taller, along whichever local axis is upright.
-      move(edge);
-      curtain.position.copy(parent.worldToLocal(edge));
-      curtain.quaternion.copy(curtainBase.quaternion);
-      curtain.scale.copy(curtainBase.scale).setZ(curtainBase.scale.z * s);
-      const turn = parent.matrixWorld.clone().multiply(new THREE.Matrix4().makeRotationFromQuaternion(curtainBase.quaternion));
-      const upright = ['x', 'y'].reduce((a, b, i) => (Math.abs(new THREE.Vector3().setFromMatrixColumn(turn, i).normalize().y) > Math.abs(new THREE.Vector3().setFromMatrixColumn(turn, a === 'x' ? 0 : 1).normalize().y) ? b : a), 'x');
-      curtain.scale[upright] *= sv;
-      curtain.matrixAutoUpdate = true;
-      curtain.updateMatrix();
-    }
-    root.updateMatrixWorld(true);
-  };
-
-  // The show so far, kept through a rebuild.
+  // The show so far.
   let state = 'waiting'; // then 'dimming', 'opening' and 'playing'
   let cue = 0; // s into 'dimming' or 'opening'
   let house = 1; // the house lights (1 up, 0 down)
@@ -330,7 +160,7 @@ export async function addMovie(level, world, listener) {
   let zone = null; // the shade zone's index
   let built = null;
 
-  // Everything measured off the (stretched) room: the screens, strips, uplights, curtains
+  // Everything measured off the room: the screens, strips, curtain lights, curtains
   // and invisible wall.
   const build = () => {
     const box = new THREE.Box3().setFromObject(screen);
@@ -357,7 +187,7 @@ export async function addMovie(level, world, listener) {
     const top = hit(center.clone().setY(box.min.y + 0.5).addScaledVector(front, 0.3), up);
     if (top) corners.push(top.setY(top.y + CEILING_SLACK));
     const room = new THREE.Box3()
-      .setFromPoints([...sides, ...seatSides, ...corners, back, center.clone().addScaledVector(front, -1)])
+      .setFromPoints([...sides, ...seatSides, ...corners, back.clone().addScaledVector(front, BACK_SLACK), center.clone().addScaledVector(front, -1)])
       .expandByPoint(center.clone().setY(ceiling + CEILING_SLACK));
     if (curtain) {
       const cb = new THREE.Box3().setFromObject(curtain);
@@ -485,46 +315,38 @@ export async function addMovie(level, world, listener) {
       stripLights.push(stripLight);
     }
 
-    // The uplights: a row of lamps on the floor in front of the curtains, each aimed up at them.
-    const uplights = [];
-    const lensMaterial = new THREE.MeshBasicMaterial({ color: UPLIGHT.color });
+    // The curtain lights: a row of spots up by the ceiling in front of the curtains, aimed
+    // down at them, their beams' lower edge `cut` of the way up (see CURTAIN_LIGHT).
+    const spots = [];
     if (curtain) {
       const cb = new THREE.Box3().setFromObject(curtain);
       const face = Math.max(cb.min.dot(front), cb.max.dot(front)); // the curtains' front, along `front`
       // Both curtains together, closed: this one's far edge from the middle of the screen, either side.
       const span = 2 * Math.max(...[cb.min, cb.max].map((c) => Math.abs(c.dot(right) - center.dot(right))));
-      const canGeometry = new THREE.CylinderGeometry(LAMP.radius, LAMP.radius * 1.15, LAMP.height, 20);
-      const lensGeometry = new THREE.CircleGeometry(LAMP.radius * 0.8, 20).rotateX(-Math.PI / 2);
-      const canMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.6 });
-      for (let i = 0; i < UPLIGHT.count; i++) {
-        const across = ((i + 0.5) / UPLIGHT.count - 0.5) * span;
+      const foot = Math.max(cb.min.y, stageBox?.max.y ?? -Infinity); // what shows of them, above the stage
+      const L = CURTAIN_LIGHT;
+      for (let i = 0; i < L.count; i++) {
+        const across = ((i + 0.5) / L.count - 0.5) * span;
         const onFace = center.clone().addScaledVector(front, face - center.dot(front)).addScaledVector(right, across);
-        const p = onFace.clone().addScaledVector(front, UPLIGHT.out).setY(center.y);
-        const floor = hit(p, down) ?? p.setY(cb.min.y);
-        const can = new THREE.Mesh(canGeometry, canMaterial);
-        can.position.copy(floor).setY(floor.y + LAMP.height / 2);
-        const lens = new THREE.Mesh(lensGeometry, lensMaterial);
-        lens.position.copy(floor).setY(floor.y + LAMP.height + 0.002);
-        group.add(can, lens);
-        glows.push(lens);
-
-        // The light itself shines from `below` m under the curtains' foot, wherever the lamp
-        // stands (no shadows, so the stage doesn't get in the way): the light starts low on the
-        // curtains however high the stage is.
-        const source = Math.min(floor.y + LAMP.height + 0.01, cb.min.y - UPLIGHT.below);
-        const spot = new THREE.SpotLight(UPLIGHT.color, UPLIGHT.intensity, cb.max.y - source, UPLIGHT.angle, UPLIGHT.penumbra, UPLIGHT.decay);
-        spot.position.copy(floor).setY(source);
-        spot.target.position.copy(onFace).setY(THREE.MathUtils.lerp(source, cb.max.y, UPLIGHT.aim));
-        spot.userData.intensity = UPLIGHT.intensity;
+        const p = onFace.clone().addScaledVector(front, L.out).setY(THREE.MathUtils.lerp(foot, cb.max.y, 0.5));
+        const top = hit(p, up)?.y ?? cb.max.y;
+        p.setY(top - L.below);
+        const aim = onFace.clone().setY(THREE.MathUtils.lerp(foot, cb.max.y, L.aim));
+        const cut = onFace.clone().setY(THREE.MathUtils.lerp(foot, cb.max.y, L.cut));
+        // The cone's edge (halfway through its penumbra) through `cut`.
+        const half = aim.clone().sub(p).angleTo(cut.clone().sub(p));
+        const spot = new THREE.SpotLight(L.color, L.intensity, 0, half / (1 - L.penumbra / 2), L.penumbra, L.decay);
+        spot.position.copy(p);
+        spot.target.position.copy(aim);
+        spot.userData.intensity = L.intensity;
         group.add(spot, spot.target);
         lights.push(spot);
-        uplights.push(spot);
+        spots.push(spot);
       }
     }
     // The house lights at `level` (1 up, 0 down).
     const setHouse = (level) => {
-      for (const l of uplights) l.userData.intensity = l.intensity = UPLIGHT.intensity * level;
-      lensMaterial.color.setHex(UPLIGHT.color).multiplyScalar(level);
+      for (const l of spots) l.userData.intensity = l.intensity = CURTAIN_LIGHT.intensity * level;
       const strips = THREE.MathUtils.lerp(STRIP_DIM, 1, level);
       for (const l of stripLights) l.userData.intensity = l.intensity = STRIP_LIGHT.intensity * strips;
       stripMaterial.color.setHex(STRIP.color).multiplyScalar(strips);
@@ -630,7 +452,6 @@ export async function addMovie(level, world, listener) {
 
   const rebuild = () => {
     if (built) dispose(built);
-    stretch(widen, tall);
     built = build();
     built.setHouse(house);
     built.setOpen(opened);
@@ -639,7 +460,7 @@ export async function addMovie(level, world, listener) {
   rebuild();
 
   return {
-    // For main.js, which hands these on (and takes them back before a rebuild, see widen()).
+    // For main.js, which hands these on.
     get meshes() {
       return built.panels.map((p) => p.text);
     },
@@ -647,7 +468,7 @@ export async function addMovie(level, world, listener) {
       return built.lights;
     },
     // For the bloom (see bloom.js): the screens' halo, the text over it (so it stays readable
-    // through the glow), the floor strips and the uplights' lenses.
+    // through the glow), and the floor strips.
     get glows() {
       return [...built.glows, ...built.panels.map((p) => p.text)];
     },
@@ -655,28 +476,6 @@ export async function addMovie(level, world, listener) {
       return [built.wall];
     },
     world,
-    // How much wider the screen end is; widen(f) sets it (within WIDEN_RANGE) and rebuilds
-    // the cinema round it. The level's collider geometry is stretched too: rebuild the BVH.
-    get widening() {
-      return widen;
-    },
-    widen(f) {
-      widen = Math.round(THREE.MathUtils.clamp(f, WIDEN_RANGE.min, WIDEN_RANGE.max) * 100) / 100;
-      localStorage.setItem(WIDEN_KEY, String(widen));
-      rebuild();
-      return widen;
-    },
-    // How much taller the screen end is; heighten(f) sets it (within HEIGHT_RANGE) and
-    // rebuilds, as widen().
-    get height() {
-      return tall;
-    },
-    heighten(f) {
-      tall = Math.round(THREE.MathUtils.clamp(f, HEIGHT_RANGE.min, HEIGHT_RANGE.max) * 100) / 100;
-      localStorage.setItem(HEIGHT_KEY, String(tall));
-      rebuild();
-      return tall;
-    },
     // `here`: the player is in this world; `player` for how far in they are.
     update(dt, here, player) {
       if (!here) return;
