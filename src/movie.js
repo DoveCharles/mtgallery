@@ -8,7 +8,7 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // screens like the lobby's (a copy of its "CardScreens" panels, scaled to the screen's width),
 // and their text behaves like the lobby's for now: each panel works through its own shuffle
 // of the sentences, a new one every INTERVALS seconds, with a tick (see screens.js). The
-// "Curtains" in front of them (one side in the .blend, mirrored here to the other side) start
+// "Curtains" in front of them (made here as two pleated drapes, see pleats(); the .blend's one side only says where they hang) start
 // shut, lit from the front by a row of CURTAIN_LIGHT spots. Once you're TRIGGER of the
 // way from the cinema's back wall to the screen the show starts by itself: the house lights
 // (the curtain lights and the floor strips) dim over DIM_TIME, then the curtains part over
@@ -71,8 +71,8 @@ export async function addMovie(level, world, listener) {
   if (!screen?.isMesh || !template?.isMesh) return null;
   root.updateMatrixWorld(true);
   screen.visible = false; // the three screens hang in its place
-  // Before the shade zones, which patch it like the rest (and before it's mirrored, below).
-  if (curtain?.isMesh) curtain.material = velvet(curtain.material);
+  // Before the shade zones, which patch it like the rest (and before the drapes share it, below).
+  if (curtain?.isMesh) curtain.material = velvet(curtain.material, THREE.DoubleSide);
   const sentences = await loadSentences();
   const tickBuffer = await loadTick();
   RectAreaLightUniformsLib.init();
@@ -365,51 +365,40 @@ export async function addMovie(level, world, listener) {
     wall.max.y += 1;
     group.updateMatrixWorld(true);
 
-    // The curtains: the one in the level and its mirror image across the middle of the screen,
-    // each sized by its own local matrix (from `base`, with the opening scale put in).
-    const curtains = [];
-    let sizeCurtains = () => {};
-    let closedScale = 0;
-    let openScale = 0; // the curtains' scale along their local z (y in the .blend)
-    let twin = null;
+    // The curtains, made here (the .blend's, hidden, only says where they hang): two pleated
+    // drapes, one each side of the middle of the screen, each hung from its outer edge. Closed,
+    // each reaches OVERLAP past the middle (the right one a little in front of the left);
+    // open, they gather back to the .blend curtain's width, the same cloth in deeper folds.
+    let drape = () => {};
     if (curtain) {
-      const parent = curtain.parent;
-      const base = { position: curtain.position.clone(), quaternion: curtain.quaternion.clone(), scale: curtain.scale.clone() };
-      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(right, center);
-      const n = plane.normal;
-      const reflect = new THREE.Matrix4()
-        .set(1 - 2 * n.x * n.x, -2 * n.x * n.y, -2 * n.x * n.z, 0, -2 * n.y * n.x, 1 - 2 * n.y * n.y, -2 * n.y * n.z, 0, -2 * n.z * n.x, -2 * n.z * n.y, 1 - 2 * n.z * n.z, 0, 0, 0, 0, 1)
-        .multiply(new THREE.Matrix4().makeTranslation(n.clone().multiplyScalar(plane.constant)))
-        .premultiply(new THREE.Matrix4().makeTranslation(n.clone().multiplyScalar(-plane.constant)));
-      // World mirror, in the parent's space.
-      const mirror = parent.matrixWorld.clone().invert().multiply(reflect).multiply(parent.matrixWorld);
-      twin = curtain.clone();
-      twin.name = 'CurtainsMirror';
-      parent.add(twin);
-      for (const [mesh, side] of [[curtain, null], [twin, mirror]]) {
-        mesh.matrixAutoUpdate = false;
-        curtains.push({ mesh, side });
-      }
-      sizeCurtains = (s) => {
-        for (const { mesh, side } of curtains) {
-          mesh.matrix.compose(base.position, base.quaternion, new THREE.Vector3(base.scale.x, base.scale.y, s));
-          if (side) mesh.matrix.premultiply(side);
-          mesh.matrixWorldNeedsUpdate = true;
-        }
+      const cb = new THREE.Box3().setFromObject(curtain);
+      const mid = center.dot(right);
+      const ends = [cb.min.dot(right), cb.max.dot(right)];
+      const outer = Math.max(...ends.map((e) => Math.abs(e - mid)));
+      const openWidth = Math.abs(ends[1] - ends[0]);
+      const closedWidth = outer + OVERLAP;
+      const plane = (cb.min.dot(front) + cb.max.dot(front)) / 2;
+      const drapes = [-1, 1].map((side, k) =>
+        pleats({
+          material: curtain.material,
+          origin: center.clone().addScaledVector(right, side * outer).addScaledVector(front, plane - center.dot(front) + (k ? 1 : -1) * DRAPE.stagger),
+          along: right.clone().multiplyScalar(-side), // from the outer edge towards the middle
+          out: front,
+          bottom: cb.min.y,
+          height: cb.max.y - cb.min.y,
+          closedWidth,
+          seed: k + 1,
+        }),
+      );
+      for (const d of drapes) group.add(d.mesh);
+      curtain.visible = false;
+      drape = (open) => {
+        for (const d of drapes) d.set(THREE.MathUtils.lerp(closedWidth, openWidth, open));
       };
-      // Each runs from its outer edge (its origin) along its local -z, its length in step with
-      // its scale there: closed, from there to OVERLAP past the middle.
-      curtain.geometry.computeBoundingBox();
-      const local = new THREE.Vector3().setFromMatrixColumn(parent.matrixWorld.clone().multiply(new THREE.Matrix4().makeRotationFromQuaternion(base.quaternion)), 2);
-      const perScale = local.length() * -curtain.geometry.boundingBox.min.z;
-      const edge = new THREE.Vector3().setFromMatrixPosition(curtain.matrixWorld);
-      openScale = base.scale.z;
-      closedScale = (Math.abs(edge.dot(right) - center.dot(right)) + OVERLAP) / perScale;
     }
 
     return {
       group,
-      twin,
       panels,
       lights,
       glows,
@@ -417,7 +406,7 @@ export async function addMovie(level, world, listener) {
       setHouse,
       // `open` 0 shut, 1 open: the curtains and the screens' glow.
       setOpen: (open) => {
-        sizeCurtains(THREE.MathUtils.lerp(closedScale, openScale, open));
+        drape(open);
         for (const p of panels) p.light.userData.intensity = p.light.intensity = GLOW * open;
       },
     };
@@ -434,7 +423,6 @@ export async function addMovie(level, world, listener) {
         m.dispose();
       }
     });
-    b.twin?.removeFromParent();
   };
 
   const show = (panel) => {
@@ -510,11 +498,93 @@ export async function addMovie(level, world, listener) {
 // The text and the halo lie a hair in front of the screen, but from the seats (40–90 m off)
 // the depth buffer can't tell a centimetre apart, so they flickered in and out as you moved:
 // pulled towards the camera in the depth test instead, `step` notches each.
+// The curtains' pleats (see pleats()): about one every `fold` m when closed, the cloth `fullness`
+// times as wide as it hangs then, so the folds are already deep; `jitter` how much one fold's
+// depth differs from the next, `crease` how sharp their ridges are (1 a sine, lower sharper),
+// `flare` how much deeper they are at the hem than at the top; `stagger` m the two curtains
+// sit apart (front to back), so where they overlap one hangs in front.
+const DRAPE = { fold: 0.6, fullness: 1.7, jitter: 0.4, crease: 0.6, flare: 0.35, stagger: 0.09, segments: 10, rows: 24 };
+
+// One curtain: a sheet of `rows` × folds·`segments` quads hung from `origin` (its outer top
+// corner's foot: x along `along`, depth along `out`), `height` tall. set(width) pleats it to
+// that width, keeping its cloth: each fold's length of cloth stays the same, so narrower it
+// folds deeper. Its UVs are the cloth's own (the pile stays put on it as it gathers).
+function pleats({ material, origin, along, out, bottom, height, closedWidth, seed }) {
+  const { fold, fullness, jitter, crease, flare, segments, rows } = DRAPE;
+  const folds = Math.max(1, Math.round(closedWidth / fold));
+  const cols = folds * segments;
+  const cloth = (closedWidth / folds) * fullness; // one fold's cloth, across
+  // Each fold's own depth (smoothly from one to the next) and a slow sway of it up the curtain.
+  const random = mulberry(seed * 9973);
+  const depths = Array.from({ length: folds + 1 }, () => 1 + jitter * (random() * 2 - 1));
+  const sways = Array.from({ length: folds + 1 }, () => random() * 2 - 1);
+  const smooth = (list, t) => {
+    const i = Math.min(Math.floor(t), list.length - 2);
+    const f = t - i;
+    return THREE.MathUtils.lerp(list[i], list[i + 1], (1 - Math.cos(Math.PI * f)) / 2);
+  };
+  const geometry = new THREE.BufferGeometry();
+  const count = (cols + 1) * (rows + 1);
+  const position = new THREE.BufferAttribute(new Float32Array(count * 3), 3);
+  const uv = new THREE.BufferAttribute(new Float32Array(count * 2), 2);
+  const index = [];
+  for (let r = 0; r <= rows; r++)
+    for (let c = 0; c <= cols; c++) {
+      uv.setXY(r * (cols + 1) + c, ((c / cols) * closedWidth * fullness) / height, r / rows);
+      if (r < rows && c < cols) {
+        const a = r * (cols + 1) + c;
+        const b = a + cols + 1;
+        index.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+  geometry.setIndex(index);
+  geometry.setAttribute('position', position);
+  geometry.setAttribute('uv', uv);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'Drape';
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.frustumCulled = false; // (its bounds change as it opens)
+  mesh.userData.shared = true; // the material is the level's
+  const p = new THREE.Vector3();
+  const set = (width) => {
+    const wavelength = width / folds;
+    const deep = Math.sqrt(Math.max(0, (cloth / 2) ** 2 - (wavelength / 2) ** 2)) / 2;
+    for (let r = 0; r <= rows; r++) {
+      const v = r / rows;
+      const y = bottom + v * height;
+      const taper = 1 + flare * (0.5 - v); // deeper at the hem
+      for (let c = 0; c <= cols; c++) {
+        const t = c / segments; // in folds
+        // Shut flat at the outer edge (it's hung there), and a sharper-ridged sine.
+        const wave = Math.cos(2 * Math.PI * t);
+        const shape = Math.sign(wave) * Math.abs(wave) ** crease;
+        const sway = 1 + 0.15 * smooth(sways, t) * (1 - v);
+        const d = deep * taper * sway * smooth(depths, t) * shape;
+        p.copy(origin).addScaledVector(along, (c / cols) * width).addScaledVector(out, d).setY(y);
+        position.setXYZ(r * (cols + 1) + c, p.x, p.y, p.z);
+      }
+    }
+    position.needsUpdate = true;
+    geometry.computeVertexNormals();
+  };
+  return { mesh, set };
+}
+
+function mulberry(a) {
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 function inFront(step) {
   return { polygonOffset: true, polygonOffsetFactor: -step, polygonOffsetUnits: -4 * step };
 }
 
-function velvet(from) {
+function velvet(from, side = from.side) {
   const color = from.color.clone();
   return new THREE.MeshPhysicalMaterial({
     name: 'Velvet',
@@ -526,7 +596,7 @@ function velvet(from) {
     sheenRoughness: SHEEN.roughness,
     normalMap: pileNormals(),
     normalScale: new THREE.Vector2(PILE_DEPTH, PILE_DEPTH),
-    side: from.side,
+    side,
   });
 }
 

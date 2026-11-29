@@ -13,6 +13,7 @@ import { addCards } from './cards.js';
 import { addSentenceScreens } from './screens.js';
 import { addMovie } from './movie.js';
 import { metalFloor } from './floor.js';
+import { addDownlights } from './foyer.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
 import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
@@ -51,6 +52,7 @@ document.body.prepend(renderer.domElement);
 const FOYER_SCREENS = false;
 // Rooms whose "Floor" material is zigzag metal strips (see floor.js).
 const METAL_FLOORS = new Set(['room5555-left']);
+const DOWNLIT = new Set(['room5555-left']); // ceiling downlights (foyer.js)
 const FLOOR_FADE = 2.5; // seconds
 const DROP_LATE = 1.5; // s: on a slow first load the drop's sound may still start this far into the drop
 const SKY_LIGHT = 0.08; // the Sky shader is very bright HDR
@@ -710,6 +712,8 @@ async function start() {
   const galleryRoom = rooms[roomNames.indexOf(GALLERY.world)];
   const gallery = galleryRoom && addGallerySpots(galleryRoom.root);
   for (const l of gallery?.lights ?? []) setWorld?.lights[GALLERY.world]?.push(l);
+  const downlights = rooms.map((r, i) => DOWNLIT.has(roomNames[i]) && Object.assign(addDownlights(r.root) ?? {}, { world: roomNames[i] })).filter((d) => d?.lights);
+  for (const d of downlights) for (const l of d.lights) setWorld?.lights[d.world]?.push(l);
   const videos = [level, ...rooms].map((l, i) => addVideoScreen(l, worldNames[i])).filter(Boolean);
   const portals = new PortalSystem(renderer, scene, [...level.portals, ...rooms.flatMap((r) => r.portals), ...(keypads?.portalDefs ?? [])], {
     world: isStart ? 'start' : undefined,
@@ -769,11 +773,12 @@ async function start() {
 
   const ao = new AmbientOcclusion(renderer, scene, camera);
   // Card text too: its letter quads are solid in the AO's normal pass and would come out as black bars.
-  ao.hidden = [...portals.screens, ...cards.map((c) => c.getObjectByName('CardText')), ...screens.flatMap((s) => s.meshes), ...movies.flatMap((m) => m.meshes), ...bulbs.flatMap((b) => b.meshes), ...videos.flatMap((v) => v.meshes), ...spaceMeshes, ...tvScreens];
+  ao.hidden = [...portals.screens, ...cards.map((c) => c.getObjectByName('CardText')), ...screens.flatMap((s) => s.meshes), ...movies.flatMap((m) => m.meshes), ...bulbs.flatMap((b) => b.meshes), ...videos.flatMap((v) => v.meshes), ...downlights.flatMap((d) => d.meshes), ...spaceMeshes, ...tvScreens];
   const bloom = new Bloom(renderer, scene, camera);
   if (keypads) bloom.add(keypads.glowMeshes);
   for (const b of bulbs) bloom.add(b.glows);
   for (const m of movies) bloom.add(m.glows);
+  for (const d of downlights) bloom.add(d.glows);
   await warmUp(portals, ao, bloom);
   overlay.classList.add('hidden');
 
