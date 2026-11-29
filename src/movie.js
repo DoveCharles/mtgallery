@@ -55,12 +55,12 @@ const STRIP_LIGHT = { height: 0.25, intensity: 6, tilt: 0.35 }; // its area ligh
 const CURTAIN_LIGHT = { count: 12, out: 4, below: 0.02, aim: 0.8, cut: 0.33, intensity: 12, decay: 1, penumbra: 0.4, color: 0xffd8b0 };
 // The curtains are velvet: their colour from the .blend, a little deeper (BODY of it), with
 // a sheen of it (lighter, see velvet()) that glows where the light grazes the pile, and a
-// grain to the pile, a PILE px tile repeated PILE_REPEAT times across them (their UVs span
-// the whole curtain).
+// grain to the pile, a PILE px tile repeated PILE_REPEAT times up them (their UVs span
+// the curtain's height, and as much across per metre, see pleats()).
 const BODY = 0.75;
 const SHEEN = { roughness: 0.5, lighten: 0.2, desaturate: 0.1 };
 const PILE = 256;
-const PILE_REPEAT = 10;
+const PILE_REPEAT = 32; // per curtain height: a tile about 17 cm
 const PILE_DEPTH = 1.5; // the grain's normal map strength
 
 export async function addMovie(level, world, listener) {
