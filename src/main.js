@@ -87,6 +87,10 @@ const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
 // so it doesn't shine through the walls (see setLightBox).
 const LIGHT_BOX = 'BulbRoom';
+// The lightbulb's room is in shade too (all of LIGHT_BOX gets `light` of the sky and bounce
+// light), so the bulb lights it, and a square spotlight (see squareSpot) from its ceiling falls
+// on the diorama, its footprint and `margin` m round it.
+const BULB_ROOM = { world: 'room5555-right', light: 0.03, spot: { object: 'Dierama', margin: 0.4, intensity: 70 } };
 
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
 
@@ -402,6 +406,18 @@ function blackWall(screen, ceiling) {
   addVoid(box, facing);
 }
 
+// The square spotlight on the diorama (see BULB_ROOM), from just under the bulb room's ceiling.
+function addDioramaSpot(room) {
+  const { object, margin, intensity } = BULB_ROOM.spot;
+  const diorama = room.getObjectByName(object);
+  if (!diorama) return null;
+  const b = new THREE.Box3().setFromObject(diorama).expandByScalar(margin);
+  const c = b.getCenter(new THREE.Vector3());
+  const y = b.min.y + margin; // the floor
+  const square = [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.max.x, b.max.z], [b.min.x, b.max.z]].map(([x, z]) => new THREE.Vector3(x, y, z));
+  return squareSpot(new THREE.Vector3(c.x, room.userData.lightBox.max.y - 0.1, c.z + 1e-3), square, { intensity });
+}
+
 // Room 5555 (right)'s spotlights (see GALLERY), and an update for the frames' to brighten as
 // the player comes up to them (and the eye to line up with the paintings).
 function addGallerySpots(room) {
@@ -643,7 +659,10 @@ async function start() {
       const lightBox = room.root.getObjectByName(LIGHT_BOX);
       if (lightBox) {
         room.root.updateMatrixWorld(true);
-        setLightBox(new THREE.Box3().setFromObject(lightBox));
+        const box = new THREE.Box3().setFromObject(lightBox);
+        setLightBox(box);
+        if (roomNames[i] === BULB_ROOM.world) applyShadeZones(room.root, [box], BULB_ROOM.light);
+        room.root.userData.lightBox = box;
         lightBox.removeFromParent();
       }
     });
@@ -723,6 +742,9 @@ async function start() {
   const galleryRoom = rooms[roomNames.indexOf(GALLERY.world)];
   const gallery = galleryRoom && addGallerySpots(galleryRoom.root);
   for (const l of gallery?.lights ?? []) setWorld?.lights[GALLERY.world]?.push(l);
+  const bulbRoom = rooms[roomNames.indexOf(BULB_ROOM.world)]?.root;
+  const dioramaSpot = bulbRoom?.userData.lightBox && addDioramaSpot(bulbRoom);
+  if (dioramaSpot) setWorld?.lights[BULB_ROOM.world]?.push(dioramaSpot);
   const downlights = rooms.map((r, i) => DOWNLIT.has(roomNames[i]) && Object.assign(addDownlights(r.root) ?? {}, { world: roomNames[i] })).filter((d) => d?.lights);
   for (const d of downlights) for (const l of d.lights) setWorld?.lights[d.world]?.push(l);
   const videos = [level, ...rooms].map((l, i) => addVideoScreen(l, worldNames[i])).filter(Boolean);
