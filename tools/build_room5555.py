@@ -248,7 +248,7 @@ def tag_cinema():
 # in a SOLE plate there (along x, Blender units: `depth` deep, `height` tall, its top
 # chamfered `chamfer` in at the front; `gap` clear of the portal).
 SOLE = {"depth": 0.16, "height": 0.014, "chamfer": 0.025, "gap": 0.002,
-        "color": (0.86, 0.85, 0.82, 1), "metallic": 0.6, "roughness": 0.45}  # brushed, lighter than the floor
+        "color": (0.2623, 0.2747, 0.2918, 1), "metallic": 0.85, "roughness": 0.38}  # the floor's METAL (src/floor.js), linear
 
 
 def corridor_floor():
