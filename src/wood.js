@@ -350,7 +350,7 @@ export function charredMaterial({
   black = 0x221f1d,
   sheen = 0x8c8782, // the scales' tops
   board = 0.36, // how wide the boards are
-  scale = new THREE.Vector2(0.18, 0.05), // a scale's size, along the grain and across it
+  scale = new THREE.Vector2(0.07, 0.02), // a scale's size, along the grain and across it
   bump = 0.004,
 } = {}) {
   const material = new THREE.MeshStandardMaterial({ side, roughness: 1, metalness: 0 });
