@@ -69,8 +69,10 @@ export class Bloom {
   }
 
   // force: draw even with nothing lit (to compile its shaders up front).
-  render(force = false) {
+  // strength: this frame's (the default otherwise).
+  render(force = false, strength = STRENGTH) {
     if (!force && !this.lit()) return;
+    this.pass.strength = strength;
     const { renderer, scene, camera } = this;
     const shadows = renderer.shadowMap.autoUpdate;
     const autoClear = renderer.autoClear;
@@ -86,9 +88,14 @@ export class Bloom {
     renderer.setClearColor(0x000000, 1);
     renderer.clear();
     renderer.autoClear = false;
+    // (Not the glowing meshes themselves: a glow just behind another, such as the cinema's
+    // halo under its text, would win or lose on depth precision, so flicker with the view.)
+    const shown = this.meshes.map((m) => m.visible);
+    for (const m of this.meshes) m.visible = false;
     scene.overrideMaterial = this.black;
     renderer.render(scene, camera);
     scene.overrideMaterial = null;
+    this.meshes.forEach((m, i) => (m.visible = shown[i]));
     camera.layers.set(LAYER);
     renderer.render(scene, camera);
     camera.layers.mask = mask;

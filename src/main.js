@@ -11,7 +11,7 @@ import { Bloom } from './bloom.js';
 import { softShadows } from './shadows.js';
 import { addCards } from './cards.js';
 import { addSentenceScreens } from './screens.js';
-import { addMovie } from './movie.js';
+import { addMovie, BLOOM as MOVIE_BLOOM } from './movie.js';
 import { metalFloor } from './floor.js';
 import { addDownlights } from './foyer.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
@@ -844,7 +844,7 @@ async function start() {
     portals.render(scene, camera);
     renderer.render(scene, camera);
     ao.render();
-    bloom.render();
+    bloom.render(false, movies.some((m) => m.world === portals.world) ? MOVIE_BLOOM : undefined);
   });
 
   // DEBUG (remove before the final version): 5 / 6 skip the intro and put the player in

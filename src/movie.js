@@ -48,7 +48,8 @@ const THROUGH = { max: 4, strength: 0.6, soft: 0.35, depth: 0.8, idle: 0.35 }; /
 const TICK = { volume: 0.12, ref: 30 }; // the ticks, heard from the screens (m: they're far off)
 // The screens' bloom (see bloom.js) comes off a copy of them in this colour, seen only by the
 // bloom: they're so big and bright their bloom would fog the whole room.
-const HALO = 0x5a6070;
+const HALO = 0x5a6070; // (just over the bloom's threshold: any dimmer and it doesn't bloom at all)
+export const BLOOM = 0.12; // the bloom's strength in here (see bloom.js), softer than elsewhere
 const DARK = 0.01; // of the sky and bounce light that reaches into the cinema
 const SIDE_INSET = 0.5; // m
 const STRIP = { width: 0.06, height: 0.03, color: 0xffa24a }; // m; the glowing strip itself
