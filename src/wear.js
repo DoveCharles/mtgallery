@@ -58,11 +58,13 @@ export function wearTexture(values, n) {
 
 // The walls': their roughness varied by up to ±amount of it, the noise laid on in the world
 // (projected along whichever axis the surface faces most, so it needs no UVs), a tile `tile` m
-// square.
+// square. On a pale surface the roughness hardly shows (its diffuse light swamps its
+// reflections), so `materials` gives each one a `tint` too: its colour varied by up to ±tint
+// of it, with the same noise.
 const WALL = { amount: 0.15, smudge: 0.75, tile: 3, pixels: 512, seed: 11 };
 let wallNoise = null;
 
-export function wallWear(root, names) {
+export function wallWear(root, materials) {
   wallNoise ??= wearTexture(
     wearNoise(WALL.pixels, WALL).map((v) => 0.5 + v / 2),
     WALL.pixels,
@@ -71,8 +73,9 @@ export function wallWear(root, names) {
   root.traverse((o) => {
     if (!o.isMesh) return;
     for (const m of [o.material].flat()) {
-      if (!m?.isMeshStandardMaterial || !names.includes(m.name) || done.has(m)) continue;
+      if (!m?.isMeshStandardMaterial || !(m.name in materials) || done.has(m)) continue;
       done.add(m);
+      const tint = materials[m.name]?.tint ?? 0;
       const before = m.onBeforeCompile.bind(m);
       const key = m.customProgramCacheKey.bind(m)();
       m.onBeforeCompile = (shader, renderer) => {
@@ -85,19 +88,25 @@ export function wallWear(root, names) {
             '#include <project_vertex>\nvWearPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWearNormal = normalize(mat3(modelMatrix) * objectNormal);',
           );
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vWearPos;\nvarying vec3 vWearNormal;\nuniform sampler2D wearMap;')
           .replace(
-            '#include <roughnessmap_fragment>',
-            `#include <roughnessmap_fragment>
-            {
+            '#include <common>',
+            `#include <common>
+            varying vec3 vWearPos;
+            varying vec3 vWearNormal;
+            uniform sampler2D wearMap;
+            float surfaceWear() {
               vec3 a = abs(vWearNormal);
               vec2 p = a.x > a.y && a.x > a.z ? vWearPos.zy : a.y > a.z ? vWearPos.xz : vWearPos.xy;
-              float wear = texture2D(wearMap, p / ${WALL.tile.toFixed(3)}).g * 2.0 - 1.0;
-              roughnessFactor = clamp(roughnessFactor * (1.0 + ${WALL.amount.toFixed(3)} * wear), 0.0, 1.0);
+              return texture2D(wearMap, p / ${WALL.tile.toFixed(3)}).g * 2.0 - 1.0;
             }`,
+          )
+          .replace('#include <map_fragment>', `#include <map_fragment>\nfloat wear = surfaceWear();\ndiffuseColor.rgb *= 1.0 + ${tint.toFixed(3)} * wear;`)
+          .replace(
+            '#include <roughnessmap_fragment>',
+            `#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 + ${WALL.amount.toFixed(3)} * wear), 0.0, 1.0);`,
           );
       };
-      m.customProgramCacheKey = () => `${key}+wear`;
+      m.customProgramCacheKey = () => `${key}+wear${tint}`;
       m.needsUpdate = true;
     }
   });
