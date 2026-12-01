@@ -3,7 +3,8 @@ import * as THREE from 'three';
 // Shade zones: the sky and bounce light (the environment map and hemisphere light) reach
 // every surface equally, roofed or not, so an indoor space looks as bright as outdoors.
 // A shade zone is everything underneath an object (a ceiling), within its footprint: there
-// surfaces get only `light` of that light, fading back to full over FEATHER outside it.
+// surfaces get only `light` of that light (and that tinted `tint`), fading back to full over
+// FEATHER outside it.
 // Direct light (the sun, which the ceiling already shadows, and area lights) is untouched.
 // The zones are shared by every patched material (the worlds are far apart, and some
 // materials are shared between them).
@@ -20,6 +21,7 @@ const uniforms = {
   shadeMin: { value: Array.from({ length: MAX_ZONES }, () => new THREE.Vector3(1e9, 1e9, 1e9)) },
   shadeMax: { value: Array.from({ length: MAX_ZONES }, () => new THREE.Vector3(-1e9, -1e9, -1e9)) },
   shadeK: { value: Array(MAX_ZONES).fill(1) },
+  shadeTint: { value: Array.from({ length: MAX_ZONES }, () => new THREE.Color(1, 1, 1)) },
   voidMin: { value: Array.from({ length: MAX_VOIDS }, () => new THREE.Vector3(1e9, 1e9, 1e9)) },
   voidMax: { value: Array.from({ length: MAX_VOIDS }, () => new THREE.Vector3(-1e9, -1e9, -1e9)) },
   voidFacing: { value: Array.from({ length: MAX_VOIDS }, () => new THREE.Vector3()) },
@@ -47,7 +49,7 @@ const patched = new WeakSet();
 // Adds the zones under `objects` (or world boxes; `light` of the light reaches them) and
 // patches every standard material under `root`.
 // Returns the index of the first zone it adds, for setShadeZone.
-export function applyShadeZones(root, objects, light) {
+export function applyShadeZones(root, objects, light, tint = 0xffffff) {
   const first = zoneCount;
   for (const o of objects) {
     if (zoneCount === MAX_ZONES) break;
@@ -55,6 +57,7 @@ export function applyShadeZones(root, objects, light) {
     uniforms.shadeMin.value[zoneCount].copy(b.min).setY(-1e4);
     uniforms.shadeMax.value[zoneCount].copy(b.max);
     uniforms.shadeK.value[zoneCount] = light;
+    uniforms.shadeTint.value[zoneCount].set(tint);
     zoneCount++;
   }
 
@@ -110,6 +113,7 @@ varying vec3 vShadePos;
 uniform vec3 shadeMin[${MAX_ZONES}];
 uniform vec3 shadeMax[${MAX_ZONES}];
 uniform float shadeK[${MAX_ZONES}];
+uniform vec3 shadeTint[${MAX_ZONES}];
 uniform vec3 voidMin[${MAX_VOIDS}];
 uniform vec3 voidMax[${MAX_VOIDS}];
 uniform vec3 voidFacing[${MAX_VOIDS}];
@@ -127,12 +131,12 @@ bool inVoid(vec3 p, vec3 n) {
   }
   return false;
 }
-float shadeAt(vec3 p) {
-  float shade = 1.0;
+vec3 shadeAt(vec3 p) {
+  vec3 shade = vec3(1.0);
   for (int i = 0; i < ${MAX_ZONES}; i++) {
     vec3 q = max(shadeMin[i] - p, p - shadeMax[i]);
     float d = max(max(q.x, q.y), q.z); // distance outside the zone (<= 0 inside)
-    shade = min(shade, mix(shadeK[i], 1.0, smoothstep(0.0, ${FEATHER.toFixed(2)}, d)));
+    shade = min(shade, mix(shadeK[i] * shadeTint[i], vec3(1.0), smoothstep(0.0, ${FEATHER.toFixed(2)}, d)));
   }
   return shade;
 }`,
@@ -142,7 +146,7 @@ float shadeAt(vec3 p) {
             '#include <lights_fragment_maps>',
             `#include <lights_fragment_maps>
 {
-  float shade = shadeAt(vShadePos);
+  vec3 shade = shadeAt(vShadePos);
   irradiance *= shade;
   iblIrradiance *= shade;
   #if defined( RE_IndirectSpecular )

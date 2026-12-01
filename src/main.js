@@ -94,16 +94,20 @@ const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // so it doesn't shine through the walls (see setLightBox).
 const LIGHT_BOX = 'BulbRoom';
 // The lightbulb's room is in shade too (all of LIGHT_BOX gets `light` of the sky and bounce
-// light), so the bulb lights it, and a square spotlight (see squareSpot) falls on the diorama,
+// light, `tint`ed), so the bulb lights it, and a square spotlight (see squareSpot) falls on the diorama,
 // its footprint and `margin` m round it, from `above` m over its top (low, so its light comes
 // at its sides steeply enough to light them too).
 // The floor it lights bounces some back: `bounce`, a dim area light lying on that square, facing
-// up, so the diorama's sides aren't left black.
+// up, so the diorama's sides aren't left black. And the spot's lamp spills light round its beam:
+// `spill`, a wider area light facing down from it, so the sides are lit more from above.
 const BULB_ROOM = {
   world: 'room5555-right',
-  light: 0.03,
+  light: 0.07,
+  tint: 0xfff3e2, // its sky and bounce light: what spills off the spot's, warm white
+  bulbDark: 0.06, // how much the bulb's glass and cap reflect while it's off (see bulb.js)
   spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
-  bounce: { intensity: 1.5, colour: 0xfff3e2 },
+  bounce: { intensity: 0.8, colour: 0xfff3e2, size: 1 },
+  spill: { intensity: 0.35, colour: 0xfff3e2, size: 1.6 },
 };
 
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
@@ -439,15 +443,19 @@ function addDioramaSpot(room) {
   const c = square.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(4);
   const top = new THREE.Box3().setFromObject(diorama).max.y;
   const spot = squareSpot(new THREE.Vector3(c.x, top + above, c.z + 1e-3), square, { intensity });
-  const { bounce } = BULB_ROOM;
-  const bounceLight = new THREE.RectAreaLight(bounce.colour, bounce.intensity, square[0].distanceTo(square[1]), square[1].distanceTo(square[2]));
-  bounceLight.position.copy(c).y += 0.02;
-  // Facing up (an area light shines along its -z), its sides along the square's.
+  // Area lights with their sides along the square's, `size` times it, facing up or down (an
+  // area light shines along its -z).
   const along = square[1].clone().sub(square[0]).normalize();
-  bounceLight.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, new THREE.Vector3(-along.z, 0, along.x), new THREE.Vector3(0, -1, 0)));
-  bounceLight.userData.intensity = bounce.intensity;
-  scene.add(bounceLight);
-  return [spot, bounceLight];
+  const area = ({ intensity, colour, size }, y, up) => {
+    const l = new THREE.RectAreaLight(colour, intensity, square[0].distanceTo(square[1]) * size, square[1].distanceTo(square[2]) * size);
+    l.position.copy(c).setY(y);
+    const z = new THREE.Vector3(0, up ? -1 : 1, 0);
+    l.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, z.clone().cross(along), z));
+    l.userData.intensity = intensity;
+    scene.add(l);
+    return l;
+  };
+  return [spot, area(BULB_ROOM.bounce, c.y + 0.02, true), area(BULB_ROOM.spill, top + above, false)];
 }
 
 // Room 5555 (right)'s spotlights (see GALLERY), and an update for the frames' to brighten as
@@ -693,7 +701,7 @@ async function start() {
         room.root.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(lightBox);
         setLightBox(box);
-        if (roomNames[i] === BULB_ROOM.world) applyShadeZones(room.root, [box], BULB_ROOM.light);
+        if (roomNames[i] === BULB_ROOM.world) applyShadeZones(room.root, [box], BULB_ROOM.light, BULB_ROOM.tint);
         room.root.userData.lightBox = box;
         lightBox.removeFromParent();
       }
@@ -766,7 +774,7 @@ async function start() {
   const movies = (await Promise.all([level, ...rooms].map((l, i) => addMovie(l, worldNames[i], listener)))).filter(Boolean);
   for (const m of movies) for (const l of m.lights) setWorld?.lights[m.world]?.push(l);
   for (const m of movies) player.blockers.push(...m.blockers);
-  const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv)))).filter(Boolean);
+  const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv, worldNames[i] === BULB_ROOM.world ? { dark: BULB_ROOM.bulbDark } : {})))).filter(Boolean);
   for (const b of bulbs) setWorld?.lights[b.world]?.push(b.light);
   const tvLights = tvScreens.map(tvLight);
   for (const l of tvLights) setWorld?.lights[TV.room]?.push(l);

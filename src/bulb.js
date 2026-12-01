@@ -26,6 +26,9 @@ const GLASS_GLOW = 0.4; // emissive intensity at full
 // The glass: nearly clear face-on, turning reflective towards its silhouette (Fresnel).
 const CAP_ENV = 0.6; // how strongly the metal cap reflects the room
 const GLASS = { opacity: 0.08, edge: 0.85, roughness: 0.03, envMapIntensity: 1 };
+// The glass and cap reflect a bright room (the env map) whatever the room is like. In a dark
+// room (`dark`, see addFlickeringBulb), they reflect only `dark` of it while the bulb's off,
+// up to all of it as it lights the room.
 // The light's colour, as HSL: amber orange, its hue drifting by up to SHIMMER either way
 // (deeper orange to gold) over a few seconds.
 const LIGHT_HSL = { h: 0.095, s: 0.95, l: 0.6 };
@@ -59,15 +62,17 @@ function glassMaterial(old, envMap) {
   // Set by the flicker, like a lit material's (three fills the uniform, given these).
   m.emissive = old.emissive?.clone() ?? new THREE.Color();
   m.emissiveIntensity = 1;
+  m.userData.room = { value: 1 };
   m.onBeforeCompile = (shader) => {
     shader.uniforms.emissive = { value: new THREE.Color() };
+    shader.uniforms.glassRoom = m.userData.room;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying float vGlassFacing;\nvarying vec3 vGlassNormal;')
       .replace('#include <envmap_vertex>', '#include <envmap_vertex>\nvGlassFacing = abs(dot(cameraToVertex, worldNormal));\nvGlassNormal = worldNormal;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\n#include <cube_uv_reflection_fragment>\nvarying float vGlassFacing;\nvarying vec3 vGlassNormal;\nuniform vec3 emissive;',
+        '#include <common>\n#include <cube_uv_reflection_fragment>\nvarying float vGlassFacing;\nvarying vec3 vGlassNormal;\nuniform vec3 emissive;\nuniform float glassRoom;',
       )
       .replace(
         '#include <envmap_fragment>',
@@ -75,14 +80,14 @@ function glassMaterial(old, envMap) {
         float glassFresnel = 0.04 + 0.96 * pow(glassEdge, 5.0);
         vec3 glassEnv = textureCubeUV(envMap, envMapRotation * vReflect, ${GLASS.roughness.toFixed(2)}).rgb;
         vec3 glassAmbient = textureCubeUV(envMap, envMapRotation * normalize(vGlassNormal), 1.0).rgb;
-        outgoingLight = emissive + (glassAmbient * 0.2 + glassEnv * glassFresnel * 1.7) * ${GLASS.envMapIntensity.toFixed(2)};
+        outgoingLight = emissive + (glassAmbient * 0.2 + glassEnv * glassFresnel * 1.7) * ${GLASS.envMapIntensity.toFixed(2)} * glassRoom;
         diffuseColor.a = mix(diffuseColor.a, 1.0, pow(glassEdge, 3.0) * ${GLASS.edge.toFixed(2)});`,
       );
   };
   return m;
 }
 
-export async function addFlickeringBulb(level, listener, world, envMap) {
+export async function addFlickeringBulb(level, listener, world, envMap, { dark = 1 } = {}) {
   const bulb = level.root.getObjectByName('Lightbulb');
   const filament = bulb?.getObjectByName('Filament');
   if (!filament) return null;
@@ -106,10 +111,14 @@ export async function addFlickeringBulb(level, listener, world, envMap) {
   }
   // The bulb's own parts would block its light. Its metal cap reflects the room's softboxes,
   // not the sky (scene.environment), which turned it blue.
+  const caps = [];
   bulb.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = false;
-    if (o !== glass && o.material.metalness > 0) o.material = Object.assign(o.material.clone(), { envMap, envMapIntensity: CAP_ENV });
+    if (o !== glass && o.material.metalness > 0) {
+      o.material = Object.assign(o.material.clone(), { envMap, envMapIntensity: CAP_ENV });
+      caps.push(o.material);
+    }
   });
 
   level.root.updateMatrixWorld(true);
@@ -197,6 +206,9 @@ export async function addFlickeringBulb(level, listener, world, envMap) {
 
       for (const m of glows) m.material.emissiveIntensity = brightness * FILAMENT_GLOW;
       if (glass) glass.material.emissiveIntensity = glassBrightness * GLASS_GLOW;
+      const room = THREE.MathUtils.lerp(dark, 1, glassBrightness);
+      if (glass) glass.material.userData.room.value = room;
+      for (const m of caps) m.envMapIntensity = CAP_ENV * room;
       // The world switch (main.js) sets every light from userData.intensity.
       light.userData.intensity = brightness * LIGHT;
       const hue = LIGHT_HSL.h + SHIMMER * (0.6 * Math.sin(time * 0.9) + 0.4 * Math.sin(time * 2.3 + 1.7));
