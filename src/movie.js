@@ -51,9 +51,10 @@ const STRIP_LIGHT = { height: 0.25, intensity: 6, tilt: 0.35 }; // its area ligh
 // The light on the closed curtains, from the front like the Red Room's: one area light (a
 // single light, where a row of spots cost every pixel a dozen), as wide as the pair of them,
 // `tall` m, hidden up by the ceiling (`below` m under it), `out` m in front of them, facing
-// `aim` of the way up what shows of them (above any stage): it falls off down them, leaving
-// their bottom darker.
-const CURTAIN_LIGHT = { out: 2.5, below: 0.05, tall: 0.4, aim: 0.6, intensity: 8, color: 0xffd8b0 };
+// `aim` of the way up what shows of them (above any stage). Only the top of them takes direct
+// light: it fades out over `soft` of their height round `cut` of the way up, leaving the bottom
+// dark.
+const CURTAIN_LIGHT = { out: 2.5, below: 0.05, tall: 0.4, aim: 0.6, cut: 1 / 3, soft: 0.12, intensity: 8, color: 0xffd8b0 };
 // The curtains are velvet: their colour from the .blend, a little deeper (BODY of it), with
 // a sheen of it (lighter, see velvet()) that glows where the light grazes the pile, and a
 // grain to the pile, a PILE px tile repeated PILE_REPEAT times up them (their UVs span
@@ -335,6 +336,9 @@ export async function addMovie(level, world, listener) {
       light.position.copy(p);
       light.up.copy(up);
       light.lookAt(onFace.clone().setY(THREE.MathUtils.lerp(foot, cb.max.y, L.aim)));
+      // Only the top of them catches it: below `cut` of the way up they fade to dark (velvet()).
+      const lit = curtain.material.userData.lit;
+      if (lit) lit.value.set(THREE.MathUtils.lerp(foot, cb.max.y, L.cut), L.soft * (cb.max.y - foot));
       light.userData.intensity = L.intensity;
       group.add(light);
       lights.push(light);
@@ -584,7 +588,7 @@ function inFront(step) {
 
 function velvet(from, side = from.side) {
   const color = from.color.clone();
-  return new THREE.MeshPhysicalMaterial({
+  const m = new THREE.MeshPhysicalMaterial({
     name: 'Velvet',
     color: color.clone().multiplyScalar(BODY),
     roughness: 1,
@@ -596,6 +600,26 @@ function velvet(from, side = from.side) {
     normalScale: new THREE.Vector2(PILE_DEPTH, PILE_DEPTH),
     side,
   });
+  // Direct light only above a height: lit = (y, fade) in the world, fading out below y over
+  // `fade` (see CURTAIN_LIGHT; off until set).
+  const lit = (m.userData.lit = { value: new THREE.Vector2(-1e9, 1) });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.velvetLit = lit;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vVelvetY;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvVelvetY = (modelMatrix * vec4(transformed, 1.0)).y;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vVelvetY;\nuniform vec2 velvetLit;')
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        float velvetMask = smoothstep(velvetLit.x - velvetLit.y, velvetLit.x + velvetLit.y, vVelvetY);
+        reflectedLight.directDiffuse *= velvetMask;
+        reflectedLight.directSpecular *= velvetMask;
+        sheenSpecularDirect *= velvetMask;`,
+      );
+  };
+  return m;
 }
 
 // A tiling normal map of velvet's pile: per-fibre grain, softened a little, over a gentle
