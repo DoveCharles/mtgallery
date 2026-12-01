@@ -281,48 +281,50 @@ export async function addMovie(level, world, listener) {
     // area light along it shining down and in across the floor.
     const stripMaterial = new THREE.MeshBasicMaterial({ color: STRIP.color });
     const stripLights = [];
-    for (const side of seatSides) {
-      const across = side.clone().sub(center).projectOnVector(right);
-      const out = across.clone().normalize(); // towards this side's wall
-      // SIDE_INSET in from this side's wall `along` the way in (the walls needn't be square to
-      // the screen: they can close in towards the back), on the floor.
-      const floorAt = (along) => {
-        const middle = center.clone().addScaledVector(inward, along - center.dot(inward)).setY(midAt(along));
-        const wall = hit(middle, out) ?? side.clone().addScaledVector(inward, along - side.dot(inward)).setY(middle.y);
-        const p = wall.addScaledVector(out, -SIDE_INSET);
-        return hit(p, down) ?? p.setY(box.min.y);
-      };
-      const a = floorAt(start + SIDE_INSET);
-      const b = floorAt(floorEnd - SIDE_INSET);
-      const along = b.clone().sub(a);
-      const length = along.length();
-      along.normalize();
-      // From here on `out` is square to the strip (so to the wall it runs beside), not to the
-      // screen: the light is turned to face the same way all along the wall, or its edge cuts
-      // a slanting line across the wall where the walls close in.
-      const square = new THREE.Vector3(along.z, 0, -along.x).normalize();
-      out.copy(square.dot(out) < 0 ? square.negate() : square);
-      const normal = new THREE.Vector3().crossVectors(along, out).normalize();
-      if (normal.y < 0) normal.negate();
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(length, STRIP.height, STRIP.width), stripMaterial);
-      strip.name = 'FloorStrip';
-      strip.matrix.makeBasis(along, normal, new THREE.Vector3().crossVectors(along, normal)).setPosition(a.clone().lerp(b, 0.5).addScaledVector(normal, STRIP.height / 2));
-      strip.matrixAutoUpdate = false;
-      group.add(strip);
-      glows.push(strip);
+    // Off for now (the loop that builds them is commented out, not gone): with none built,
+    // stripLights stays empty and setHouse only dims the unused stripMaterial.
+    // for (const side of seatSides) {
+    //   const across = side.clone().sub(center).projectOnVector(right);
+    //   const out = across.clone().normalize(); // towards this side's wall
+    //   // SIDE_INSET in from this side's wall `along` the way in (the walls needn't be square to
+    //   // the screen: they can close in towards the back), on the floor.
+    //   const floorAt = (along) => {
+    //     const middle = center.clone().addScaledVector(inward, along - center.dot(inward)).setY(midAt(along));
+    //     const wall = hit(middle, out) ?? side.clone().addScaledVector(inward, along - side.dot(inward)).setY(middle.y);
+    //     const p = wall.addScaledVector(out, -SIDE_INSET);
+    //     return hit(p, down) ?? p.setY(box.min.y);
+    //   };
+    //   const a = floorAt(start + SIDE_INSET);
+    //   const b = floorAt(floorEnd - SIDE_INSET);
+    //   const along = b.clone().sub(a);
+    //   const length = along.length();
+    //   along.normalize();
+    //   // From here on `out` is square to the strip (so to the wall it runs beside), not to the
+    //   // screen: the light is turned to face the same way all along the wall, or its edge cuts
+    //   // a slanting line across the wall where the walls close in.
+    //   const square = new THREE.Vector3(along.z, 0, -along.x).normalize();
+    //   out.copy(square.dot(out) < 0 ? square.negate() : square);
+    //   const normal = new THREE.Vector3().crossVectors(along, out).normalize();
+    //   if (normal.y < 0) normal.negate();
+    //   const strip = new THREE.Mesh(new THREE.BoxGeometry(length, STRIP.height, STRIP.width), stripMaterial);
+    //   strip.name = 'FloorStrip';
+    //   strip.matrix.makeBasis(along, normal, new THREE.Vector3().crossVectors(along, normal)).setPosition(a.clone().lerp(b, 0.5).addScaledVector(normal, STRIP.height / 2));
+    //   strip.matrixAutoUpdate = false;
+    //   group.add(strip);
+    //   glows.push(strip);
 
-      const stripLight = new THREE.RectAreaLight(STRIP.color, STRIP_LIGHT.intensity, STRIP_LIGHT.height, length);
-      stripLight.position.copy(a.clone().lerp(b, 0.5)).addScaledVector(normal, STRIP.height + STRIP_LIGHT.height / 2);
-      // Faces (its -z) down, turned in towards the middle of the room by `tilt`.
-      const angle = (STRIP_LIGHT.tilt * Math.PI) / 2;
-      const facing = normal.clone().multiplyScalar(-Math.cos(angle)).addScaledVector(out, -Math.sin(angle));
-      stripLight.up.copy(along); // its height (local y) along the strip
-      stripLight.lookAt(stripLight.position.clone().add(facing));
-      stripLight.userData.intensity = STRIP_LIGHT.intensity;
-      group.add(stripLight);
-      lights.push(stripLight);
-      stripLights.push(stripLight);
-    }
+    //   const stripLight = new THREE.RectAreaLight(STRIP.color, STRIP_LIGHT.intensity, STRIP_LIGHT.height, length);
+    //   stripLight.position.copy(a.clone().lerp(b, 0.5)).addScaledVector(normal, STRIP.height + STRIP_LIGHT.height / 2);
+    //   // Faces (its -z) down, turned in towards the middle of the room by `tilt`.
+    //   const angle = (STRIP_LIGHT.tilt * Math.PI) / 2;
+    //   const facing = normal.clone().multiplyScalar(-Math.cos(angle)).addScaledVector(out, -Math.sin(angle));
+    //   stripLight.up.copy(along); // its height (local y) along the strip
+    //   stripLight.lookAt(stripLight.position.clone().add(facing));
+    //   stripLight.userData.intensity = STRIP_LIGHT.intensity;
+    //   group.add(stripLight);
+    //   lights.push(stripLight);
+    //   stripLights.push(stripLight);
+    // }
 
     // The curtain light: one long area light up by the ceiling in front of the curtains, as wide
     // as both of them closed, facing down at them (see CURTAIN_LIGHT).
