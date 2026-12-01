@@ -233,7 +233,8 @@ def tag_cards(keep):
 
 def tag_cinema():
     """The curtains change size as you walk in, so they're walked through. And there's no
-    stage (left out: the floor runs flat under it, and the curtains hang to the floor)."""
+    stage (left out: the floor runs flat under it, and the curtains hang to the floor). Its
+    walls are dark (cinema_walls())."""
     stage = bpy.data.objects.get("Stage")
     if stage:
         bpy.data.objects.remove(stage)
@@ -241,6 +242,34 @@ def tag_cinema():
     if curtains:
         curtains["nocollide"] = 1
     corridor_floor()
+    cinema_walls()
+
+
+# The cinema's walls and ceiling are a cinema's: near-black, matt (they were the corridor's
+# pale paint). The cinema is Room.001 from the screen's wall back to BACK_X (Blender units:
+# its back wall, the corridor's on the far side of it).
+CINEMA = {"back_x": -25.1, "color": (0.016, 0.015, 0.017, 1), "roughness": 0.95}
+
+
+def cinema_walls():
+    room = bpy.data.objects.get("Room.001")
+    if not room:
+        return
+    M = room.matrix_world
+    paint = room.material_slots.find("Material.003")
+    if paint < 0:
+        return
+    mat = bpy.data.materials.get("CinemaWall") or bpy.data.materials.new("CinemaWall")
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = CINEMA["color"]
+    bsdf.inputs["Roughness"].default_value = CINEMA["roughness"]
+    bsdf.inputs["Metallic"].default_value = 0
+    room.data.materials.append(mat)
+    index = len(room.data.materials) - 1
+    for p in room.data.polygons:
+        if p.material_index == paint and (M @ p.center).x < CINEMA["back_x"]:
+            p.material_index = index
 
 
 # The cinema's way in (the corridor from the foyer to the door's portal) has a floor of its

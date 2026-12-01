@@ -31,7 +31,8 @@ const BACK_RAY = 3; // m out from the screen the search for the back wall starts
 // and no sliver shows between their folds. Open, they're as they are in the .blend.
 const OVERLAP = 0.4;
 const CANVAS_W = 1024;
-const PANEL_FILL = 0.85; // the three screens together span this much of the old screen's width (clear of the open curtains)
+const PANEL_FILL = 1; // the three screens together span this much of the old screen's width
+const OPEN_CLEAR = 0.15; // m the open curtains stop short of the screens
 // m the shade zone reaches back past the back wall's inner face: through the doorways in it
 // (the wall's that thick), to the foyer's own zone, so the doorways aren't lit by the sky.
 const BACK_SLACK = 7;
@@ -40,6 +41,10 @@ const CEILING_SLACK = 1; // m the shade zone reaches above the ceiling (measured
 const OFFSET = 0.01; // m the text floats off the screens
 const GLOW = 3; // each screen's area light at full (it fades in with the curtains)
 const GLOW_COLOR = 0xdfe8ff;
+// The screens glowing through the shut curtains as they come up: a soft card of light on the
+// cloth in front of each (up to `max` screens), `strength` of their glow, its edges `soft` m
+// wide, fading over `depth` m out from the screen.
+const THROUGH = { max: 4, strength: 0.6, soft: 0.35, depth: 0.8 };
 const TICK = { volume: 0.12, ref: 30 }; // the ticks, heard from the screens (m: they're far off)
 // The screens' bloom (see bloom.js) comes off a copy of them in this colour, seen only by the
 // bloom: they're so big and bright their bloom would fog the whole room.
@@ -375,7 +380,8 @@ export async function addMovie(level, world, listener) {
       const mid = center.dot(right);
       const ends = [cb.min.dot(right), cb.max.dot(right)];
       const outer = Math.max(...ends.map((e) => Math.abs(e - mid)));
-      const openWidth = Math.abs(ends[1] - ends[0]);
+      // Open, clear of the screens (OPEN_CLEAR m short of them) if the .blend's would cover them.
+      const openWidth = Math.min(Math.abs(ends[1] - ends[0]), outer - (width * PANEL_FILL) / 2 - OPEN_CLEAR);
       const closedWidth = outer + OVERLAP;
       const plane = (cb.min.dot(front) + cb.max.dot(front)) / 2;
       const hem = floorUnder(cb) + DRAPE.clear;
@@ -393,6 +399,19 @@ export async function addMovie(level, world, listener) {
       );
       for (const d of drapes) group.add(d.mesh);
       curtain.visible = false;
+      const t = curtain.material.userData.through;
+      if (t) {
+        t.right.value.copy(right);
+        t.up.value.copy(up);
+        t.front.value.copy(front);
+        const screens = panels.slice(0, THROUGH.max).map((p) => p.light);
+        screens.forEach((l, i) => {
+          l.getWorldPosition(t.centre.value[i]);
+          t.half.value[i].set(l.width / 2, l.height / 2);
+        });
+        drapes[0].mesh.onBeforeRender = () =>
+          screens.forEach((l, i) => t.glow.value[i].copy(l.color).multiplyScalar((l.visible ? l.intensity : 0) * THROUGH.strength));
+      }
       drape = (open) => {
         for (const d of drapes) d.set(THREE.MathUtils.lerp(closedWidth, openWidth, open));
       };
@@ -502,17 +521,34 @@ export async function addMovie(level, world, listener) {
 // The curtains' pleats (see pleats()): about one every `fold` m when closed, the cloth `fullness`
 // times as wide as it hangs then, so the folds are already deep; `jitter` how much one fold's
 // depth differs from the next, `crease` how sharp their ridges are (1 a sine, lower sharper),
-// `flare` how much deeper they are at the hem than at the top; `stagger` m the two curtains
+// `flare` how much deeper they are at the hem than at the top; `uneven` how far (of a fold)
+// each fold sits off even spacing, `lean` how far (of a fold) one drifts sideways from the top
+// to the hem; `stagger` m the two curtains
 // sit apart (front to back), so where they overlap one hangs in front; `clear` m their hem
-// hangs above the floor.
-const DRAPE = { clear: 0.01, fold: 0.6, fullness: 1.7, jitter: 0.4, crease: 0.6, flare: 0.35, stagger: 0.09, segments: 10, rows: 24 };
+// lies above the floor. They're a little long, so rest on it: the cloth bends forward round a
+// `bend` m radius onto the floor and lies `rest` m along it, in `kickRows` rows.
+const DRAPE = { clear: 0.004, fold: 0.6, fullness: 1.7, jitter: 0.4, crease: 0.6, flare: 0.35, uneven: 0.2, lean: 0.15, stagger: 0.09, segments: 10, rows: 24, bend: 0.07, rest: 0.07, kickRows: 6 };
 
 // One curtain: a sheet of `rows` × folds·`segments` quads hung from `origin` (its outer top
 // corner's foot: x along `along`, depth along `out`), `height` tall. set(width) pleats it to
 // that width, keeping its cloth: each fold's length of cloth stays the same, so narrower it
 // folds deeper. Its UVs are the cloth's own (the pile stays put on it as it gathers).
 function pleats({ material, origin, along, out, bottom, height, closedWidth, seed }) {
-  const { fold, fullness, jitter, crease, flare, segments, rows } = DRAPE;
+  const { fold, fullness, jitter, crease, flare, uneven, lean, segments, bend, rest, kickRows } = DRAPE;
+  const rows = DRAPE.rows + kickRows; // the bottom `kickRows` rest on the floor
+  const kick = rest + (Math.PI / 2) * bend; // the cloth that does, from its edge to where it hangs
+  const hang = height - bend; // what hangs straight
+  // Along row r, from the resting edge: how far out it lies, how high, and the cloth to it.
+  const row = (r) => {
+    if (r >= kickRows) {
+      const v = (r - kickRows) / DRAPE.rows;
+      return { v, forward: 0, y: bottom + bend + v * hang, s: kick + v * hang };
+    }
+    const s = (r / kickRows) * kick;
+    if (s <= rest) return { v: 0, forward: bend + rest - s, y: bottom, s };
+    const a = (s - rest) / bend; // round the bend, from lying flat to hanging
+    return { v: 0, forward: bend * (1 - Math.sin(a)), y: bottom + bend * (1 - Math.cos(a)), s };
+  };
   const folds = Math.max(1, Math.round(closedWidth / fold));
   const cols = folds * segments;
   const cloth = (closedWidth / folds) * fullness; // one fold's cloth, across
@@ -520,6 +556,9 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
   const random = mulberry(seed * 9973);
   const depths = Array.from({ length: folds + 1 }, () => 1 + jitter * (random() * 2 - 1));
   const sways = Array.from({ length: folds + 1 }, () => random() * 2 - 1);
+  // Each fold off its even place a little, and leaning a little one way or the other.
+  const shifts = Array.from({ length: folds + 1 }, (_, i) => (i === 0 || i === folds ? 0 : uneven * (random() * 2 - 1)));
+  const leans = Array.from({ length: folds + 1 }, (_, i) => (i === 0 || i === folds ? 0 : lean * (random() * 2 - 1)));
   const smooth = (list, t) => {
     const i = Math.min(Math.floor(t), list.length - 2);
     const f = t - i;
@@ -532,7 +571,7 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
   const index = [];
   for (let r = 0; r <= rows; r++)
     for (let c = 0; c <= cols; c++) {
-      uv.setXY(r * (cols + 1) + c, ((c / cols) * closedWidth * fullness) / height, r / rows);
+      uv.setXY(r * (cols + 1) + c, ((c / cols) * closedWidth * fullness) / height, row(r).s / height);
       if (r < rows && c < cols) {
         const a = r * (cols + 1) + c;
         const b = a + cols + 1;
@@ -552,8 +591,7 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
     const wavelength = width / folds;
     const deep = Math.sqrt(Math.max(0, (cloth / 2) ** 2 - (wavelength / 2) ** 2)) / 2;
     for (let r = 0; r <= rows; r++) {
-      const v = r / rows;
-      const y = bottom + v * height;
+      const { v, forward, y } = row(r);
       const taper = 1 + flare * (0.5 - v); // deeper at the hem
       for (let c = 0; c <= cols; c++) {
         const t = c / segments; // in folds
@@ -562,7 +600,8 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
         const shape = Math.sign(wave) * Math.abs(wave) ** crease;
         const sway = 1 + 0.15 * smooth(sways, t) * (1 - v);
         const d = deep * taper * sway * smooth(depths, t) * shape;
-        p.copy(origin).addScaledVector(along, (c / cols) * width).addScaledVector(out, d).setY(y);
+        const x = (c / cols + (smooth(shifts, t) + smooth(leans, t) * (1 - v)) / folds) * width;
+        p.copy(origin).addScaledVector(along, x).addScaledVector(out, d + forward).setY(y);
         position.setXYZ(r * (cols + 1) + c, p.x, p.y, p.z);
       }
     }
@@ -603,20 +642,60 @@ function velvet(from, side = from.side) {
   // Direct light only above a height: lit = (y, fade) in the world, fading out below y over
   // `fade` (see CURTAIN_LIGHT; off until set).
   const lit = (m.userData.lit = { value: new THREE.Vector2(-1e9, 1) });
+  // The screens behind it glowing through it (see THROUGH; set by the cinema each frame): each
+  // screen's centre, half its size, and its glow, in the frame of their right/up/front.
+  const through = (m.userData.through = {
+    centre: { value: Array.from({ length: THROUGH.max }, () => new THREE.Vector3()) },
+    half: { value: Array.from({ length: THROUGH.max }, () => new THREE.Vector2()) },
+    glow: { value: Array.from({ length: THROUGH.max }, () => new THREE.Color(0)) },
+    right: { value: new THREE.Vector3(1, 0, 0) },
+    up: { value: new THREE.Vector3(0, 1, 0) },
+    front: { value: new THREE.Vector3(0, 0, 1) },
+  });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.velvetLit = lit;
+    for (const [k, v] of Object.entries(through)) shader.uniforms[`velvet_${k}`] = v;
+    const N = THROUGH.max;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying float vVelvetY;')
-      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvVelvetY = (modelMatrix * vec4(transformed, 1.0)).y;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vVelvetPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvVelvetPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vVelvetY;\nuniform vec2 velvetLit;')
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vVelvetPos;
+        uniform vec2 velvetLit;
+        uniform vec3 velvet_centre[${N}];
+        uniform vec2 velvet_half[${N}];
+        uniform vec3 velvet_glow[${N}];
+        uniform vec3 velvet_right, velvet_up, velvet_front;`,
+      )
+      // An area light behind the cloth lights its other side, not this one (three's are lit
+      // from both sides, so the screens' showed through it in patches).
+      .replace(
+        '#include <lights_fragment_begin>',
+        THREE.ShaderChunk.lights_fragment_begin.replace(
+          'RE_Direct_RectArea( rectAreaLight,',
+          'if ( dot( rectAreaLight.position - geometryPosition, geometryNormal ) > 0.0 ) RE_Direct_RectArea( rectAreaLight,',
+        ),
+      )
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
-        float velvetMask = smoothstep(velvetLit.x - velvetLit.y, velvetLit.x + velvetLit.y, vVelvetY);
+        float velvetMask = smoothstep(velvetLit.x - velvetLit.y, velvetLit.x + velvetLit.y, vVelvetPos.y);
         reflectedLight.directDiffuse *= velvetMask;
         reflectedLight.directSpecular *= velvetMask;
-        sheenSpecularDirect *= velvetMask;`,
+        sheenSpecularDirect *= velvetMask;
+        vec3 velvetThrough = vec3(0.0);
+        for (int i = 0; i < ${N}; i++) {
+          vec3 q = vVelvetPos - velvet_centre[i];
+          float d = dot(q, velvet_front);
+          vec2 off = abs(vec2(dot(q, velvet_right), dot(q, velvet_up))) - velvet_half[i];
+          float card = (1.0 - smoothstep(-${THROUGH.soft.toFixed(3)}, ${THROUGH.soft.toFixed(3)}, off.x))
+            * (1.0 - smoothstep(-${THROUGH.soft.toFixed(3)}, ${THROUGH.soft.toFixed(3)}, off.y));
+          velvetThrough += velvet_glow[i] * card * step(0.0, d) * exp(-max(d, 0.0) / ${THROUGH.depth.toFixed(3)});
+        }
+        reflectedLight.directDiffuse += velvetThrough * mix(material.diffuseColor, material.sheenColor, 0.5) * velvetMask;`,
       );
   };
   return m;
