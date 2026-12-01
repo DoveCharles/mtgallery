@@ -13,6 +13,7 @@ import { addCards } from './cards.js';
 import { addSentenceScreens } from './screens.js';
 import { addMovie, BLOOM as MOVIE_BLOOM } from './movie.js';
 import { metalFloor } from './floor.js';
+import { wallWear } from './wear.js';
 import { addDownlights } from './foyer.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
 import { addFlickeringBulb } from './bulb.js';
@@ -52,6 +53,9 @@ document.body.prepend(renderer.domElement);
 const FOYER_SCREENS = false;
 // Rooms whose "Floor" material is zigzag metal strips (see floor.js).
 const METAL_FLOORS = new Set(['room5555-left']);
+// Rooms whose walls (these materials; the ceilings share them) get a little wear in their
+// roughness (see wear.js).
+const WORN_WALLS = { 'room5555-left': ['Material.003', 'CinemaWall'], 'room5555-right': ['Material.003'] };
 const DOWNLIT = new Set(['room5555-left']); // ceiling downlights (foyer.js)
 const FLOOR_FADE = 2.5; // seconds
 const DROP_LATE = 1.5; // s: on a slow first load the drop's sound may still start this far into the drop
@@ -625,6 +629,7 @@ async function start() {
     setWorld.lights = worldLights;
     rooms.forEach((room, i) => {
       if (METAL_FLOORS.has(roomNames[i])) metalFloor(room.root); // (before the shade zones patch it)
+      if (WORN_WALLS[roomNames[i]]) wallWear(room.root, WORN_WALLS[roomNames[i]]);
       const shade = SHADE[roomNames[i]];
       const ceiling = shade && room.root.getObjectByName(shade.under);
       const entrance = shade?.entrance && room.portals.find((p) => p.id.endsWith('Entrance'))?.mesh;
