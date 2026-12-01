@@ -53,10 +53,16 @@ document.body.prepend(renderer.domElement);
 const FOYER_SCREENS = false;
 // Rooms whose "Floor" material is zigzag metal strips (see floor.js).
 const METAL_FLOORS = new Set(['room5555-left']);
-// Rooms whose walls (these materials; the ceilings share them; the diorama room's floor too)
-// get a little wear in their roughness, and the pale ones `tint`, in their colour (see wear.js).
+// Rooms whose walls (these materials; the ceilings share them; the diorama room's floor and the
+// bedrooms' white too) get a little wear in their roughness, and the pale ones `tint`, in their
+// colour (see wear.js).
 const PALE = { tint: 0.12 };
-const WORN_WALLS = { 'room5555-left': { 'Material.003': PALE, CinemaWall: {} }, 'room5555-right': { 'Material.003': PALE, Floor: PALE } };
+const WORN_WALLS = {
+  'room5555-left': { 'Material.003': PALE, CinemaWall: {} },
+  'room5555-right': { 'Material.003': PALE, Floor: PALE },
+  'bedroom-closed': { Room: PALE, Material: PALE },
+  'bedroom-open': { Room: PALE, Material: PALE },
+};
 const DOWNLIT = new Set(['room5555-left']); // ceiling downlights (foyer.js)
 const FLOOR_FADE = 2.5; // seconds
 const DROP_LATE = 1.5; // s: on a slow first load the drop's sound may still start this far into the drop
@@ -88,9 +94,17 @@ const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // so it doesn't shine through the walls (see setLightBox).
 const LIGHT_BOX = 'BulbRoom';
 // The lightbulb's room is in shade too (all of LIGHT_BOX gets `light` of the sky and bounce
-// light), so the bulb lights it, and a square spotlight (see squareSpot) from its ceiling falls
-// on the diorama, its footprint and `margin` m round it.
-const BULB_ROOM = { world: 'room5555-right', light: 0.03, spot: { object: 'Dierama', margin: 0.4, intensity: 70 } };
+// light), so the bulb lights it, and a square spotlight (see squareSpot) falls on the diorama,
+// its footprint and `margin` m round it, from `above` m over its top (low, so its light comes
+// at its sides steeply enough to light them too).
+// The floor it lights bounces some back: `bounce`, a dim area light lying on that square, facing
+// up, so the diorama's sides aren't left black.
+const BULB_ROOM = {
+  world: 'room5555-right',
+  light: 0.03,
+  spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
+  bounce: { intensity: 1.5, colour: 0xfff3e2 },
+};
 
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
 
@@ -406,16 +420,34 @@ function blackWall(screen, ceiling) {
   addVoid(box, facing);
 }
 
-// The square spotlight on the diorama (see BULB_ROOM), from just under the bulb room's ceiling.
+// The square spotlight on the diorama (see BULB_ROOM), turned as the diorama is.
 function addDioramaSpot(room) {
-  const { object, margin, intensity } = BULB_ROOM.spot;
+  const { object, margin, above, intensity } = BULB_ROOM.spot;
   const diorama = room.getObjectByName(object);
-  if (!diorama) return null;
-  const b = new THREE.Box3().setFromObject(diorama).expandByScalar(margin);
-  const c = b.getCenter(new THREE.Vector3());
-  const y = b.min.y + margin; // the floor
-  const square = [[b.min.x, b.min.z], [b.max.x, b.min.z], [b.max.x, b.max.z], [b.min.x, b.max.z]].map(([x, z]) => new THREE.Vector3(x, y, z));
-  return squareSpot(new THREE.Vector3(c.x, room.userData.lightBox.max.y - 0.1, c.z + 1e-3), square, { intensity });
+  if (!diorama?.geometry) return [];
+  diorama.updateWorldMatrix(true, false);
+  diorama.geometry.computeBoundingBox();
+  const local = diorama.geometry.boundingBox;
+  const scale = diorama.getWorldScale(new THREE.Vector3());
+  const [mx, mz] = [margin / scale.x, margin / scale.z];
+  const square = [
+    [local.min.x - mx, local.min.z - mz],
+    [local.max.x + mx, local.min.z - mz],
+    [local.max.x + mx, local.max.z + mz],
+    [local.min.x - mx, local.max.z + mz],
+  ].map(([x, z]) => new THREE.Vector3(x, local.min.y, z).applyMatrix4(diorama.matrixWorld));
+  const c = square.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(4);
+  const top = new THREE.Box3().setFromObject(diorama).max.y;
+  const spot = squareSpot(new THREE.Vector3(c.x, top + above, c.z + 1e-3), square, { intensity });
+  const { bounce } = BULB_ROOM;
+  const bounceLight = new THREE.RectAreaLight(bounce.colour, bounce.intensity, square[0].distanceTo(square[1]), square[1].distanceTo(square[2]));
+  bounceLight.position.copy(c).y += 0.02;
+  // Facing up (an area light shines along its -z), its sides along the square's.
+  const along = square[1].clone().sub(square[0]).normalize();
+  bounceLight.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(along, new THREE.Vector3(-along.z, 0, along.x), new THREE.Vector3(0, -1, 0)));
+  bounceLight.userData.intensity = bounce.intensity;
+  scene.add(bounceLight);
+  return [spot, bounceLight];
 }
 
 // Room 5555 (right)'s spotlights (see GALLERY), and an update for the frames' to brighten as
@@ -743,8 +775,8 @@ async function start() {
   const gallery = galleryRoom && addGallerySpots(galleryRoom.root);
   for (const l of gallery?.lights ?? []) setWorld?.lights[GALLERY.world]?.push(l);
   const bulbRoom = rooms[roomNames.indexOf(BULB_ROOM.world)]?.root;
-  const dioramaSpot = bulbRoom?.userData.lightBox && addDioramaSpot(bulbRoom);
-  if (dioramaSpot) setWorld?.lights[BULB_ROOM.world]?.push(dioramaSpot);
+  const dioramaLights = (bulbRoom?.userData.lightBox && addDioramaSpot(bulbRoom)) || [];
+  for (const l of dioramaLights) setWorld?.lights[BULB_ROOM.world]?.push(l);
   const downlights = rooms.map((r, i) => DOWNLIT.has(roomNames[i]) && Object.assign(addDownlights(r.root) ?? {}, { world: roomNames[i] })).filter((d) => d?.lights);
   for (const d of downlights) for (const l of d.lights) setWorld?.lights[d.world]?.push(l);
   const videos = [level, ...rooms].map((l, i) => addVideoScreen(l, worldNames[i])).filter(Boolean);
