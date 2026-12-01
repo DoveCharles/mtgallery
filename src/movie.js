@@ -32,7 +32,7 @@ const BACK_RAY = 3; // m out from the screen the search for the back wall starts
 const OVERLAP = 0.4;
 const CANVAS_W = 1024;
 const PANEL_FILL = 1; // the three screens together span this much of the old screen's width
-const OPEN_CLEAR = 0.15; // m the open curtains stop short of the screens
+const MIN_GAP = 0.3; // m between the screens (and from them to the open curtains) at the least
 // m the shade zone reaches back past the back wall's inner face: through the doorways in it
 // (the wall's that thick), to the foyer's own zone, so the doorways aren't lit by the sky.
 const BACK_SLACK = 7;
@@ -44,7 +44,7 @@ const GLOW_COLOR = 0xdfe8ff;
 // The screens glowing through the shut curtains as they come up: a soft card of light on the
 // cloth in front of each (up to `max` screens), `strength` of their glow, its edges `soft` m
 // wide, fading over `depth` m out from the screen.
-const THROUGH = { max: 4, strength: 0.6, soft: 0.35, depth: 0.8 };
+const THROUGH = { max: 4, strength: 0.6, soft: 0.35, depth: 0.8, idle: 0.35 }; // idle: of GLOW, while they're shut
 const TICK = { volume: 0.12, ref: 30 }; // the ticks, heard from the screens (m: they're far off)
 // The screens' bloom (see bloom.js) comes off a copy of them in this colour, seen only by the
 // bloom: they're so big and bright their bloom would fog the whole room.
@@ -59,7 +59,7 @@ const STRIP_LIGHT = { height: 0.25, intensity: 6, tilt: 0.35 }; // its area ligh
 // `aim` of the way up what shows of them (above any stage). Only the top of them takes direct
 // light: it fades out over `soft` of their height round `cut` of the way up, leaving the bottom
 // dark.
-const CURTAIN_LIGHT = { out: 2.5, below: 0.05, tall: 0.4, aim: 0.6, cut: 1 / 3, soft: 0.12, intensity: 8, color: 0xffd8b0 };
+const CURTAIN_LIGHT = { fill: 0.3, out: 2.5, below: 0.05, tall: 0.4, aim: 0.6, cut: 1 / 3, soft: 0.12, intensity: 8, color: 0xffd8b0 };
 // The curtains are velvet: their colour from the .blend, a little deeper (BODY of it), with
 // a sheen of it (lighter, see velvet()) that glows where the light grazes the pile, and a
 // grain to the pile, a PILE px tile repeated PILE_REPEAT times up them (their UVs span
@@ -223,12 +223,53 @@ export async function addMovie(level, world, listener) {
       .multiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(templateFront, front)))
       .multiply(new THREE.Matrix4().makeScale(k, k, k))
       .multiply(new THREE.Matrix4().makeTranslation(templateBox.getCenter(new THREE.Vector3()).negate()));
-    const screens = new THREE.Mesh(template.geometry, template.material);
+    // Then spaced evenly: the same gap between them as from the outer ones to the open
+    // curtains, which open as far as the .blend's curtain (so the gap is what's left over).
+    // Each screen slides sideways by shifts[i].
+    const mid = box.getCenter(new THREE.Vector3()).dot(right);
+    const spans = templatePieces.map((pts) => {
+      const r = pts.map((p) => p.clone().applyMatrix4(place).dot(right));
+      return [Math.min(...r), Math.max(...r)];
+    });
+    const cards = spans.reduce((sum, [a, b]) => sum + b - a, 0);
+    let gap = (spans.at(-1)[1] - spans[0][0] - cards) / Math.max(1, spans.length - 1); // as the lobby's
+    if (curtain) {
+      const cb = new THREE.Box3().setFromObject(curtain);
+      const ends = [cb.min.dot(right), cb.max.dot(right)];
+      const outer = Math.max(...ends.map((e) => Math.abs(e - mid)));
+      const clear = 2 * (outer - Math.abs(ends[1] - ends[0])); // between the open curtains
+      gap = Math.max(MIN_GAP, (clear - cards) / (spans.length + 1));
+    }
+    const ordered = spans.map((s, i) => i).sort((a, b) => spans[a][0] - spans[b][0]);
+    const shifts = [];
+    let at = mid - (cards + gap * (spans.length - 1)) / 2;
+    for (const i of ordered) {
+      shifts[i] = at - spans[i][0];
+      at += spans[i][1] - spans[i][0] + gap;
+    }
+    const screensWidth = cards + gap * (spans.length + 1); // with a gap each side, to the curtains
+    // The lobby's geometry, each screen of it slid over (in its own frame).
+    const geometry = template.geometry.clone();
+    const toLocal = new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().multiplyMatrices(place, template.matrixWorld)).invert();
+    const pieceOf = new Map();
+    templatePieces.forEach((pts, i) => pts.forEach((p) => pieceOf.set(p, i)));
+    const gpos = geometry.getAttribute('position');
+    const deltas = shifts.map((d) => right.clone().multiplyScalar(d).applyMatrix3(toLocal));
+    templatePoints.forEach((p, v) => {
+      const i = pieceOf.get(p);
+      if (i === undefined) return;
+      gpos.setXYZ(v, gpos.getX(v) + deltas[i].x, gpos.getY(v) + deltas[i].y, gpos.getZ(v) + deltas[i].z);
+    });
+    gpos.needsUpdate = true;
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    const screens = new THREE.Mesh(geometry, template.material);
     screens.name = 'MovieScreens';
     screens.matrix.multiplyMatrices(place, template.matrixWorld);
     screens.matrixAutoUpdate = false;
-    screens.userData.shared = true; // its geometry and material are the lobby's
-    const halo = new THREE.Mesh(template.geometry, new THREE.MeshBasicMaterial({ color: HALO, ...inFront(1) }));
+    screens.material = template.material;
+    screens.userData.sharedMaterial = true; // its material is the lobby's
+    const halo = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: HALO, ...inFront(1) }));
     halo.matrix.copy(screens.matrix).premultiply(new THREE.Matrix4().makeTranslation(front.clone().multiplyScalar(OFFSET / 2)));
     halo.matrixAutoUpdate = false;
     halo.layers.set(1); // the bloom's only
@@ -236,7 +277,7 @@ export async function addMovie(level, world, listener) {
     group.add(screens, halo);
     glows.push(halo);
     const panels = templatePieces.map((pts, i) => {
-      const placed = pts.map((p) => p.clone().applyMatrix4(place));
+      const placed = pts.map((p) => p.clone().applyMatrix4(place).addScaledVector(right, shifts[i]));
       const r = placed.map((p) => p.dot(right));
       const u = placed.map((p) => p.dot(up));
       const f = placed.map((p) => p.dot(front));
@@ -382,8 +423,8 @@ export async function addMovie(level, world, listener) {
       const mid = center.dot(right);
       const ends = [cb.min.dot(right), cb.max.dot(right)];
       const outer = Math.max(...ends.map((e) => Math.abs(e - mid)));
-      // Open, clear of the screens (OPEN_CLEAR m short of them) if the .blend's would cover them.
-      const openWidth = Math.min(Math.abs(ends[1] - ends[0]), outer - (width * PANEL_FILL) / 2 - OPEN_CLEAR);
+      // Open, a gap clear of the outer screens (see the screens above).
+      const openWidth = outer - screensWidth / 2;
       const closedWidth = outer + OVERLAP;
       const plane = (cb.min.dot(front) + cb.max.dot(front)) / 2;
       const hem = floorUnder(cb) + DRAPE.clear;
@@ -412,7 +453,7 @@ export async function addMovie(level, world, listener) {
           t.half.value[i].set(l.width / 2, l.height / 2);
         });
         drapes[0].mesh.onBeforeRender = () =>
-          screens.forEach((l, i) => t.glow.value[i].copy(l.color).multiplyScalar((l.visible ? l.intensity : 0) * THROUGH.strength));
+          screens.forEach((l, i) => t.glow.value[i].copy(l.color).multiplyScalar((l.visible ? Math.max(l.intensity, GLOW * THROUGH.idle) : 0) * THROUGH.strength));
       }
       drape = (open) => {
         for (const d of drapes) d.set(THREE.MathUtils.lerp(closedWidth, openWidth, open));
@@ -440,6 +481,7 @@ export async function addMovie(level, world, listener) {
       if (o.isPositionalAudio) o.gain.disconnect();
       if (o.userData.shared) return;
       if (!o.userData.sharedGeometry) o.geometry?.dispose();
+      if (o.userData.sharedMaterial) return;
       for (const m of [o.material ?? []].flat()) {
         m.map?.dispose();
         m.dispose();
@@ -644,6 +686,7 @@ function velvet(from, side = from.side) {
   // Direct light only above a height: lit = (y, fade) in the world, fading out below y over
   // `fade` (see CURTAIN_LIGHT; off until set).
   const lit = (m.userData.lit = { value: new THREE.Vector2(-1e9, 1) });
+  // Below it, a little of the light still (a fake ambient fill; see CURTAIN_LIGHT.fill).
   // The screens behind it glowing through it (see THROUGH; set by the cinema each frame): each
   // screen's centre, half its size, and its glow, in the frame of their right/up/front.
   const through = (m.userData.through = {
@@ -684,7 +727,7 @@ function velvet(from, side = from.side) {
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
-        float velvetMask = smoothstep(velvetLit.x - velvetLit.y, velvetLit.x + velvetLit.y, vVelvetPos.y);
+        float velvetMask = mix(${CURTAIN_LIGHT.fill.toFixed(3)}, 1.0, smoothstep(velvetLit.x - velvetLit.y, velvetLit.x + velvetLit.y, vVelvetPos.y));
         reflectedLight.directDiffuse *= velvetMask;
         reflectedLight.directSpecular *= velvetMask;
         sheenSpecularDirect *= velvetMask;

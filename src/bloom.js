@@ -38,7 +38,8 @@ export class Bloom {
     this.scene = scene;
     this.camera = camera;
     this.target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
-    this.black = new THREE.MeshBasicMaterial({ color: 0x000000 });
+    // Both sides, so a mirrored or two-sided mesh (the curtains) still hides what's behind it.
+    this.black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
     this.pass = new UnrealBloomPass(new THREE.Vector2(1, 1), STRENGTH, RADIUS, THRESHOLD);
     this.quad = new FullScreenQuad(
       new THREE.ShaderMaterial({ ...AddShader, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false }),
