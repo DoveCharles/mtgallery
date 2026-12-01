@@ -53,9 +53,9 @@ document.body.prepend(renderer.domElement);
 const FOYER_SCREENS = false;
 // Rooms whose "Floor" material is zigzag metal strips (see floor.js).
 const METAL_FLOORS = new Set(['room5555-left']);
-// Rooms whose walls (these materials; the ceilings share them) get a little wear in their
+// Rooms whose walls (these materials; the ceilings share them; the diorama room's floor too) get a little wear in their
 // roughness (see wear.js).
-const WORN_WALLS = { 'room5555-left': ['Material.003', 'CinemaWall'], 'room5555-right': ['Material.003'] };
+const WORN_WALLS = { 'room5555-left': ['Material.003', 'CinemaWall'], 'room5555-right': ['Material.003', 'Floor'] };
 const DOWNLIT = new Set(['room5555-left']); // ceiling downlights (foyer.js)
 const FLOOR_FADE = 2.5; // seconds
 const DROP_LATE = 1.5; // s: on a slow first load the drop's sound may still start this far into the drop
