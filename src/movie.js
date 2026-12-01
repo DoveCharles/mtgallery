@@ -565,34 +565,42 @@ export async function addMovie(level, world, listener) {
 // pulled towards the camera in the depth test instead, `step` notches each.
 // The curtains' pleats (see pleats()): about one every `fold` m when closed, the cloth `fullness`
 // times as wide as it hangs then, so the folds are already deep; `jitter` how much one fold's
-// depth differs from the next, `crease` how sharp their ridges are (1 a sine, lower sharper),
-// `flare` how much deeper they are at the hem than at the top; `uneven` how far (of a fold)
-// each fold sits off even spacing, `lean` how far (of a fold) one drifts sideways from the top
-// to the hem; `stagger` m the two curtains
-// sit apart (front to back), so where they overlap one hangs in front; `clear` m their hem
-// lies above the floor. They're a little long, so rest on it: the cloth bends forward round a
-// `bend` m radius onto the floor and lies `rest` m along it, in `kickRows` rows.
-const DRAPE = { clear: 0.004, fold: 0.6, fullness: 1.7, jitter: 0.4, crease: 0.6, flare: 0.35, uneven: 0.2, lean: 0.15, stagger: 0.09, segments: 10, rows: 24, bend: 0.07, rest: 0.07, kickRows: 6 };
+// depth differs from the next, `crease` how sharp their ridges are (1 a sine, lower sharper; each
+// fold's own, `crease` ± `creaseJitter`), `flare` how much deeper they are at the hem than at the
+// top; `uneven` how far (of a fold) each fold sits off even spacing, `lean` how far (of a fold) one
+// drifts sideways from the top to the hem; `swell` how much each fold's depth waxes and wanes up
+// the curtain (`waves` times, give or take); `ripple` a smaller fold in each, as deep as that (of
+// the big folds' depth) at the most; `stagger` m the two curtains sit apart (front to back), so
+// where they overlap one hangs in front; `clear` m their hem lies above the floor. They're too
+// long, so pool on it: the cloth bends forward round a `bend` m radius onto the floor and lies
+// `rest` m along it (each fold ± `restJitter` of that), in `kickRows` rows, its folds spreading
+// `pool` times deeper out to its edge.
+const DRAPE = {
+  clear: 0.004, fold: 0.6, fullness: 1.7, jitter: 0.65, crease: 0.7, creaseJitter: 0.12, flare: 0.35,
+  uneven: 0.35, lean: 0.3, swell: 0.3, waves: 2.5, ripple: 0.12, stagger: 0.09, segments: 14, rows: 32,
+  bend: 0.22, rest: 0.55, restJitter: 0.6, pool: 1, kickRows: 14,
+};
 
 // One curtain: a sheet of `rows` × folds·`segments` quads hung from `origin` (its outer top
 // corner's foot: x along `along`, depth along `out`), `height` tall. set(width) pleats it to
 // that width, keeping its cloth: each fold's length of cloth stays the same, so narrower it
 // folds deeper. Its UVs are the cloth's own (the pile stays put on it as it gathers).
 function pleats({ material, origin, along, out, bottom, height, closedWidth, seed }) {
-  const { fold, fullness, jitter, crease, flare, uneven, lean, segments, bend, rest, kickRows } = DRAPE;
+  const { fold, fullness, jitter, crease, creaseJitter, flare, uneven, lean, swell, waves, ripple, segments, bend, rest, restJitter, pool, kickRows } = DRAPE;
   const rows = DRAPE.rows + kickRows; // the bottom `kickRows` rest on the floor
   const kick = rest + (Math.PI / 2) * bend; // the cloth that does, from its edge to where it hangs
   const hang = height - bend; // what hangs straight
-  // Along row r, from the resting edge: how far out it lies, how high, and the cloth to it.
+  // Along row r, from the resting edge: how far out it lies, how high, the cloth to it, and how
+  // far out along what rests on the floor (1 at its edge, 0 from the bend up).
   const row = (r) => {
     if (r >= kickRows) {
       const v = (r - kickRows) / DRAPE.rows;
-      return { v, forward: 0, y: bottom + bend + v * hang, s: kick + v * hang };
+      return { v, forward: 0, y: bottom + bend + v * hang, s: kick + v * hang, floor: 0, flat: 0 };
     }
     const s = (r / kickRows) * kick;
-    if (s <= rest) return { v: 0, forward: bend + rest - s, y: bottom, s };
+    if (s <= rest) return { v: 0, forward: bend + rest - s, y: bottom, s, floor: 1 - s / rest, flat: rest - s };
     const a = (s - rest) / bend; // round the bend, from lying flat to hanging
-    return { v: 0, forward: bend * (1 - Math.sin(a)), y: bottom + bend * (1 - Math.cos(a)), s };
+    return { v: 0, forward: bend * (1 - Math.sin(a)), y: bottom + bend * (1 - Math.cos(a)), s, floor: 0, flat: 0 };
   };
   const folds = Math.max(1, Math.round(closedWidth / fold));
   const cols = folds * segments;
@@ -604,6 +612,18 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
   // Each fold off its even place a little, and leaning a little one way or the other.
   const shifts = Array.from({ length: folds + 1 }, (_, i) => (i === 0 || i === folds ? 0 : uneven * (random() * 2 - 1)));
   const leans = Array.from({ length: folds + 1 }, (_, i) => (i === 0 || i === folds ? 0 : lean * (random() * 2 - 1)));
+  // Each fold's own sharpness, how its depth swells up the curtain, its small ripple, and how
+  // far it lies out on the floor.
+  const creases = Array.from({ length: folds + 1 }, () => crease + creaseJitter * (random() * 2 - 1));
+  const swells = Array.from({ length: folds + 1 }, () => [waves * (0.6 + 0.8 * random()), 2 * Math.PI * random()]);
+  const ripples = Array.from({ length: folds + 1 }, () => [ripple * random(), 2 * Math.PI * random()]);
+  const rests = Array.from({ length: folds + 1 }, () => 1 + restJitter * (random() * 2 - 1));
+  // f(i) for the folds either side of t, eased from one to the next (so nothing jumps).
+  const blend = (f, t) => {
+    const i = Math.min(Math.floor(t), folds - 1);
+    const e = (1 - Math.cos(Math.PI * (t - i))) / 2;
+    return THREE.MathUtils.lerp(f(i), f(i + 1), e);
+  };
   const smooth = (list, t) => {
     const i = Math.min(Math.floor(t), list.length - 2);
     const f = t - i;
@@ -636,17 +656,20 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
     const wavelength = width / folds;
     const deep = Math.sqrt(Math.max(0, (cloth / 2) ** 2 - (wavelength / 2) ** 2)) / 2;
     for (let r = 0; r <= rows; r++) {
-      const { v, forward, y } = row(r);
-      const taper = 1 + flare * (0.5 - v); // deeper at the hem
+      const { v, forward, y, floor, flat } = row(r);
+      const taper = (1 + flare * (0.5 - v)) * (1 + pool * floor); // deeper at the hem, and out on the floor
       for (let c = 0; c <= cols; c++) {
         const t = c / segments; // in folds
         // Shut flat at the outer edge (it's hung there), and a sharper-ridged sine.
         const wave = Math.cos(2 * Math.PI * t);
-        const shape = Math.sign(wave) * Math.abs(wave) ** crease;
-        const sway = 1 + 0.15 * smooth(sways, t) * (1 - v);
-        const d = deep * taper * sway * smooth(depths, t) * shape;
+        const shape = Math.sign(wave) * Math.abs(wave) ** smooth(creases, t);
+        const sway = 1 + swell * blend((i) => Math.sin(swells[i][0] * Math.PI * v + swells[i][1]), t) * (0.4 + 0.6 * (1 - v));
+        const small = blend((i) => ripples[i][0] * Math.sin(4 * Math.PI * t + ripples[i][1]), t);
+        const d = deep * taper * sway * smooth(depths, t) * (shape + small);
         const x = (c / cols + (smooth(shifts, t) + smooth(leans, t) * (1 - v)) / folds) * width;
-        p.copy(origin).addScaledVector(along, x).addScaledVector(out, d + forward).setY(y);
+        // What lies on the floor reaches further out on some folds than others.
+        const reach = forward + (smooth(rests, t) - 1) * flat;
+        p.copy(origin).addScaledVector(along, x).addScaledVector(out, d + reach).setY(y);
         position.setXYZ(r * (cols + 1) + c, p.x, p.y, p.z);
       }
     }
