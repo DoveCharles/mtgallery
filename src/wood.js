@@ -313,19 +313,25 @@ vec4 charAt(vec2 g) {
   vec4 cell = charCells(c, bh * 31.0);
   float gap = cell.y - cell.x; // 0 on a crack
   float aa = fwidth(gap);
-  float crackWidth = 0.04 + 0.07 * charNoise(vec3(c * 0.8, 2.0));
-  float crack = 1.0 - smoothstep(crackWidth, crackWidth + max(0.05, aa * 1.5), gap);
-  crack *= 1.0 - 0.6 * smoothstep(0.3, 0.9, aa); // too fine to see: fades to a grey
-  float dome = 1.0 - smoothstep(0.0, 0.7, cell.x);
+  // Not every edge has split: the cracks come and go along their length and vary in width,
+  // so they read as a crazed, broken surface rather than a net of cells.
+  float split = smoothstep(0.35, 0.65, charFbm(vec3(c * vec2(0.6, 1.2), bh * 17.0)));
+  float crackWidth = (0.02 + 0.08 * charNoise(vec3(c * 0.8, 2.0))) * split;
+  float crack = (1.0 - smoothstep(crackWidth, crackWidth + max(0.04, aa * 1.5), gap)) * split;
+  crack *= 1.0 - smoothstep(0.3, 0.9, aa); // too fine to see: gone
+  float dome = 1.0 - smoothstep(0.0, 0.8, cell.x);
   float scale = charHash(vec3(cell.zw, bh * 5.0));
-  // Fine fibre along the grain on the scales' faces.
+  // Fine fibre along the grain on the scales' faces, and the char's own powdery grit.
   float fibre = charNoise(vec3(g.y * 30.0, g.x * 900.0, bh * 11.0));
   fibre *= 1.0 - smoothstep(0.3, 1.0, fwidth(g.x * 900.0));
-  charHeight = dome * 0.5 + fibre * 0.12 - crack - seam * 1.4 + across * 0.6;
-  vec3 colour = mix(charBlack, charSheen, (0.25 + 0.75 * scale) * (0.3 + 0.7 * dome) * (0.6 + 0.4 * fibre));
+  float grit = charNoise(vec3(g * 400.0, bh * 13.0));
+  grit = mix(grit, 0.5, smoothstep(0.3, 1.0, fwidth(g.x * 400.0)));
+  charHeight = dome * 0.35 * split + fibre * 0.15 + grit * 0.1 - crack - seam * 1.4 + across * 0.6;
+  // Almost all charcoal: only a faint lift on some scales' crowns and a little grit.
+  vec3 colour = mix(charBlack, charSheen, scale * dome * split * 0.5 + grit * 0.15);
   colour = mix(colour, charDeep, max(crack, seam));
-  colour *= (0.8 + 0.4 * charFbm(vec3(g.x * 1.5, g.y * 0.5, bh * 3.0))) * (1.0 - 0.6 * lip);
-  float rough = mix(0.32 + 0.2 * scale - 0.12 * dome, 1.0, max(crack, seam));
+  colour *= (0.85 + 0.3 * charFbm(vec3(g.x * 1.5, g.y * 0.5, bh * 3.0))) * (1.0 - 0.5 * lip);
+  float rough = mix(0.5 + 0.25 * scale - 0.15 * dome * split + 0.1 * grit, 1.0, max(crack, seam));
   return vec4(colour, rough);
 }
 vec4 charBoardAt() {
@@ -346,9 +352,9 @@ vec3 charBumped(vec3 surfPos, vec3 n) {
 
 export function charredMaterial({
   side = THREE.FrontSide,
-  deep = 0x040404, // in the cracks
-  black = 0x221f1d,
-  sheen = 0x8c8782, // the scales' tops
+  deep = 0x030303, // in the cracks
+  black = 0x121110,
+  sheen = 0x2a2826, // the scales' crowns, faintly
   board = 0.36, // how wide the boards are
   scale = new THREE.Vector2(0.07, 0.02), // a scale's size, along the grain and across it
   bump = 0.004,
