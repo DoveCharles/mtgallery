@@ -28,6 +28,9 @@ long (the .blend has 6, the Unity project's rows 5), moved along to stay centred
 
 Objects in UNIFORM are exported with every face in one material (the Ceiling had a
 leftover face in another).
+
+The Left room's foyer has a higher ceiling than the Right room's (so the lightbulb lying on
+its floor fits): "CeilingFoyer" in the Left collection, exported as "Ceiling" (see RENAME).
 """
 import bpy
 import bmesh
@@ -43,6 +46,7 @@ GLASS_ALPHA = 0.15
 CARDS = False  # the sentence cards in the Left room (it's the cinema now, see above)
 CARD_FLOOR_GROUP = "Floor"  # vertex group on the Room mesh: the faces the cards are spread over
 UNIFORM = {"Ceiling": "Material.003"}  # objects exported all in one material (the walls')
+RENAME = {"CeilingFoyer": "Ceiling"}  # objects named in the .blend for one variant only
 # The Dierama (Right room): a box whose doors (DieramaDoors) each have a slit through them,
 # with a portal over each slit's outside to one configuration of the bedroom (see
 # tools/build_bedroom.py and EXTRA_WORLDS in src/main.js). By the side of the box (its +x
@@ -399,6 +403,9 @@ def build(keep):
         if name != keep:
             for o in list(bpy.data.collections[name].all_objects):
                 bpy.data.objects.remove(o)
+    for old, new in RENAME.items():
+        if old in bpy.data.objects:
+            bpy.data.objects[old].name = new
     cut_portal()
     slit_portals()
     fix_materials()

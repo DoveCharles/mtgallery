@@ -93,6 +93,9 @@ const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
 // so it doesn't shine through the walls (see setLightBox).
 const LIGHT_BOX = 'BulbRoom';
+// The lightbulb lies in the cinema's foyer: how much its glass and cap reflect while it's off
+// (see bulb.js), so it doesn't look lit in the dim room.
+const BULB_DARK = { 'room5555-left': 0.2 };
 // The lightbulb's room is in shade too (all of LIGHT_BOX gets `light` of the sky and bounce
 // light, `tint`ed), so the bulb lights it, and a square spotlight (see squareSpot) falls on the diorama,
 // its footprint and `margin` m round it, from `above` m over its top (low, so its light comes
@@ -104,7 +107,6 @@ const BULB_ROOM = {
   world: 'room5555-right',
   light: 0.07,
   tint: 0xfff3e2, // its sky and bounce light: what spills off the spot's, warm white
-  bulbDark: 0.06, // how much the bulb's glass and cap reflect while it's off (see bulb.js)
   spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
   bounce: { intensity: 0.8, colour: 0xfff3e2, size: 1 },
   spill: { intensity: 0.35, colour: 0xfff3e2, size: 1.6 },
@@ -774,7 +776,7 @@ async function start() {
   const movies = (await Promise.all([level, ...rooms].map((l, i) => addMovie(l, worldNames[i], listener)))).filter(Boolean);
   for (const m of movies) for (const l of m.lights) setWorld?.lights[m.world]?.push(l);
   for (const m of movies) player.blockers.push(...m.blockers);
-  const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv, worldNames[i] === BULB_ROOM.world ? { dark: BULB_ROOM.bulbDark } : {})))).filter(Boolean);
+  const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv, { dark: BULB_DARK[worldNames[i]] ?? 1 })))).filter(Boolean);
   for (const b of bulbs) setWorld?.lights[b.world]?.push(b.light);
   const tvLights = tvScreens.map(tvLight);
   for (const l of tvLights) setWorld?.lights[TV.room]?.push(l);
