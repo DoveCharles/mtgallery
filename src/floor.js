@@ -13,7 +13,7 @@ const PIXELS = 512; // across one tile (WIDTH × PERIOD), along its longer side
 const METAL = { color: 0x8c8f93, metalness: 0.85, roughness: 0.38, normal: 1 };
 // Its wear: the roughness varies by up to ±amount of it, in soft smudges (`smudge` of it)
 // and fine speckle, over a tile `tile` units square (big, so it doesn't look repeated).
-const WEAR = { amount: 0.25, smudge: 0.75, tile: 3, pixels: 512, seed: 7 };
+const WEAR = { amount: 0.15, smudge: 0.75, tile: 3, pixels: 512, seed: 7 };
 
 export function metalFloor(root, name = 'Floor') {
   let material = null;
