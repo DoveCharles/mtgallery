@@ -20,7 +20,7 @@ const RISE = 50; // per second, as the filament heats
 const FALL = 30; // per second, as it cools
 const GLASS_EASE = 6;
 
-const FILAMENT_COLOR = new THREE.Color(1, 0.5913, 0.1569);
+const FILAMENT_COLOR = new THREE.Color(1, 0.75, 0.45);
 const FILAMENT_GLOW = 220; // emissive strength at full (as exported from Blender)
 const GLASS_GLOW = 0.4; // emissive intensity at full
 // The glass: nearly clear face-on, turning reflective towards its silhouette (Fresnel).
@@ -29,9 +29,10 @@ const GLASS = { opacity: 0.08, edge: 0.85, roughness: 0.03, envMapIntensity: 1 }
 // The glass and cap reflect a bright room (the env map) whatever the room is like. In a dark
 // room (`dark`, see addFlickeringBulb), they reflect only `dark` of it while the bulb's off,
 // up to all of it as it lights the room.
-// The light's colour, as HSL: amber orange, its hue drifting by up to SHIMMER either way
-// (deeper orange to gold) over a few seconds.
-const LIGHT_HSL = { h: 0.095, s: 0.95, l: 0.6 };
+// The light's colour, as HSL: warm white, its hue drifting by up to SHIMMER either way
+// (peach to gold) over a few seconds. GLASS_HSL is the glass's glow.
+const LIGHT_HSL = { h: 0.095, s: 0.55, l: 0.8 };
+const GLASS_HSL = { s: 0.6, l: 0.7 };
 const SHIMMER = 0.025;
 const LIGHT = 300; // candela at full (the bulb is ~10 m across)
 const LIGHT_RANGE = 40; // m
@@ -213,7 +214,7 @@ export async function addFlickeringBulb(level, listener, world, envMap, { dark =
       light.userData.intensity = brightness * LIGHT;
       const hue = LIGHT_HSL.h + SHIMMER * (0.6 * Math.sin(time * 0.9) + 0.4 * Math.sin(time * 2.3 + 1.7));
       light.color.setHSL((hue + 1) % 1, LIGHT_HSL.s, LIGHT_HSL.l, THREE.SRGBColorSpace);
-      if (glass) glass.material.emissive.setHSL((hue + 1) % 1, 1, 0.55, THREE.SRGBColorSpace);
+      if (glass) glass.material.emissive.setHSL((hue + 1) % 1, GLASS_HSL.s, GLASS_HSL.l, THREE.SRGBColorSpace);
 
       if (buzz) {
         if (here && listener.context.state === 'running' && !buzz.isPlaying) buzz.play();
