@@ -10,7 +10,7 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // of the sentences, a new one every INTERVALS seconds, with a tick (see screens.js). The
 // "Curtains" in front of them (made here as two pleated drapes down to the floor, see pleats(); the .blend's one side only
 // says where they hang) start
-// shut, lit from the front by a row of CURTAIN_LIGHT spots. Once you're TRIGGER of the
+// shut, lit from the front by a CURTAIN_LIGHT. Once you're TRIGGER of the
 // way from the cinema's back wall to the screen the show starts by itself: the house lights
 // (the curtain lights and the floor strips) dim over DIM_TIME, then the curtains part over
 // OPEN_TIME, then the screens start. They only run while you're in the room. An invisible
@@ -48,12 +48,12 @@ const DARK = 0.01; // of the sky and bounce light that reaches into the cinema
 const SIDE_INSET = 0.5; // m
 const STRIP = { width: 0.06, height: 0.03, color: 0xffa24a }; // m; the glowing strip itself
 const STRIP_LIGHT = { height: 0.25, intensity: 6, tilt: 0.35 }; // its area light (m tall, tilt of its face from straight down, in turns of 90°)
-// The spots on the closed curtains, lighting them from the front like the Red Room's: hidden
-// up by the ceiling (`below` m under it), `out` m in front of them, evenly spaced across the
-// pair of them (half a gap in from each end), each aimed `aim` of the way up what shows of
-// them (above any stage), its beam cut off `cut` of the way up: the bottom of the curtains
-// stays dark, under a soft scalloped edge that the folds make wavy.
-const CURTAIN_LIGHT = { count: 12, out: 4, below: 0.02, aim: 0.8, cut: 0.33, intensity: 12, decay: 1, penumbra: 0.4, color: 0xffd8b0 };
+// The light on the closed curtains, from the front like the Red Room's: one area light (a
+// single light, where a row of spots cost every pixel a dozen), as wide as the pair of them,
+// `tall` m, hidden up by the ceiling (`below` m under it), `out` m in front of them, facing
+// `aim` of the way up what shows of them (above any stage): it falls off down them, leaving
+// their bottom darker.
+const CURTAIN_LIGHT = { out: 2.5, below: 0.05, tall: 0.4, aim: 0.6, intensity: 8, color: 0xffd8b0 };
 // The curtains are velvet: their colour from the .blend, a little deeper (BODY of it), with
 // a sheen of it (lighter, see velvet()) that glows where the light grazes the pile, and a
 // grain to the pile, a PILE px tile repeated PILE_REPEAT times up them (their UVs span
@@ -318,8 +318,8 @@ export async function addMovie(level, world, listener) {
       stripLights.push(stripLight);
     }
 
-    // The curtain lights: a row of spots up by the ceiling in front of the curtains, aimed
-    // down at them, their beams' lower edge `cut` of the way up (see CURTAIN_LIGHT).
+    // The curtain light: one long area light up by the ceiling in front of the curtains, as wide
+    // as both of them closed, facing down at them (see CURTAIN_LIGHT).
     const spots = [];
     if (curtain) {
       const cb = new THREE.Box3().setFromObject(curtain);
@@ -328,24 +328,17 @@ export async function addMovie(level, world, listener) {
       const span = 2 * Math.max(...[cb.min, cb.max].map((c) => Math.abs(c.dot(right) - center.dot(right))));
       const foot = Math.max(floorUnder(cb), stageBox?.max.y ?? -Infinity); // what shows of them, above any stage
       const L = CURTAIN_LIGHT;
-      for (let i = 0; i < L.count; i++) {
-        const across = ((i + 0.5) / L.count - 0.5) * span;
-        const onFace = center.clone().addScaledVector(front, face - center.dot(front)).addScaledVector(right, across);
-        const p = onFace.clone().addScaledVector(front, L.out).setY(THREE.MathUtils.lerp(foot, cb.max.y, 0.5));
-        const top = hit(p, up)?.y ?? cb.max.y;
-        p.setY(top - L.below);
-        const aim = onFace.clone().setY(THREE.MathUtils.lerp(foot, cb.max.y, L.aim));
-        const cut = onFace.clone().setY(THREE.MathUtils.lerp(foot, cb.max.y, L.cut));
-        // The cone's edge (halfway through its penumbra) through `cut`.
-        const half = aim.clone().sub(p).angleTo(cut.clone().sub(p));
-        const spot = new THREE.SpotLight(L.color, L.intensity, 0, half / (1 - L.penumbra / 2), L.penumbra, L.decay);
-        spot.position.copy(p);
-        spot.target.position.copy(aim);
-        spot.userData.intensity = L.intensity;
-        group.add(spot, spot.target);
-        lights.push(spot);
-        spots.push(spot);
-      }
+      const onFace = center.clone().addScaledVector(front, face - center.dot(front));
+      const p = onFace.clone().addScaledVector(front, L.out).setY(THREE.MathUtils.lerp(foot, cb.max.y, 0.5));
+      p.setY((hit(p, up)?.y ?? cb.max.y) - L.below - L.tall / 2);
+      const light = new THREE.RectAreaLight(L.color, L.intensity, span, L.tall);
+      light.position.copy(p);
+      light.up.copy(up);
+      light.lookAt(onFace.clone().setY(THREE.MathUtils.lerp(foot, cb.max.y, L.aim)));
+      light.userData.intensity = L.intensity;
+      group.add(light);
+      lights.push(light);
+      spots.push(light);
     }
     // The house lights at `level` (1 up, 0 down).
     const setHouse = (level) => {

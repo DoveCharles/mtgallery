@@ -610,7 +610,12 @@ async function start() {
     const bounceIntensity = bounce.intensity;
     setWorld = (world) => {
       for (const [name, lights] of Object.entries(worldLights)) {
-        for (const l of lights) l.intensity = name === world ? l.userData.intensity : 0;
+        // Hidden, not just dimmed: a light at 0 still costs every pixel (and a sun its shadow
+        // map), in every room. (Each room's own set of lights gets shaders of its own.)
+        for (const l of lights) {
+          l.visible = name === world;
+          l.intensity = l.visible ? l.userData.intensity : 0;
+        }
       }
       const dark = DARK.has(world);
       scene.environmentIntensity = dark ? DARK_SKY : SKY_LIGHT;
@@ -779,7 +784,7 @@ async function start() {
   for (const b of bulbs) bloom.add(b.glows);
   for (const m of movies) bloom.add(m.glows);
   for (const d of downlights) bloom.add(d.glows);
-  await warmUp(portals, ao, bloom);
+  await warmUp(portals, ao, bloom, setWorld);
   overlay.classList.add('hidden');
 
   const clock = new THREE.Clock();
@@ -872,7 +877,23 @@ async function start() {
 // loading, so nothing hitches the first time a door opens onto a portal or you walk into a
 // room. Portal views are clipped at the exit, a separate variant of every shader, and the
 // AO and bloom draw the scene with their own override materials.
-async function warmUp(portals, ao, bloom) {
+async function warmUp(portals, ao, bloom, setWorld) {
+  // Each world has its own lights (the others' are hidden, see setWorld), so shaders of its own:
+  // all compiled now, rather than in the middle of a portal view.
+  for (const world of setWorld ? Object.keys(setWorld.lights) : [undefined]) {
+    setWorld?.(world);
+    await warmWorld(portals, ao, bloom);
+  }
+  setWorld?.(portals.world);
+  for (const target of [portals.scratch, ...portals.portals.map((p) => p.target)]) {
+    renderer.setRenderTarget(target);
+    renderer.clear();
+  }
+  renderer.setRenderTarget(null);
+  bloom.render(true);
+}
+
+async function warmWorld(portals, ao, bloom) {
   const overrides = new THREE.Scene();
   for (const m of [ao.pass.normalMaterial, bloom.black]) overrides.add(new THREE.Mesh(new THREE.BoxGeometry(), m));
   const compiling = [];
@@ -895,13 +916,6 @@ async function warmUp(portals, ao, bloom) {
   ao.renderFactor(camera, null, portals.portals[0]);
   renderer.clippingPlanes = [];
   for (const o of culled) o.frustumCulled = true;
-
-  for (const target of [portals.scratch, ...portals.portals.map((p) => p.target)]) {
-    renderer.setRenderTarget(target);
-    renderer.clear();
-  }
-  renderer.setRenderTarget(null);
-  bloom.render(true);
 }
 
 start().catch((err) => {
