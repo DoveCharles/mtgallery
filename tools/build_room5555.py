@@ -240,6 +240,70 @@ def tag_cinema():
     curtains = bpy.data.objects.get("Curtains")
     if curtains:
         curtains["nocollide"] = 1
+    corridor_floor()
+
+
+# The cinema's way in (the corridor from the foyer to the door's portal) has a floor of its
+# own in the .blend: it's the foyer's (metal, see src/floor.js) right up to the door, ending
+# in a SOLE plate there (along x, Blender units: `depth` deep, `height` tall, its top
+# chamfered `chamfer` in at the front; `gap` clear of the portal).
+SOLE = {"depth": 0.16, "height": 0.014, "chamfer": 0.025, "gap": 0.002,
+        "color": (0.86, 0.85, 0.82, 1), "metallic": 0.6, "roughness": 0.45}  # brushed, lighter than the floor
+
+
+def corridor_floor():
+    room = bpy.data.objects.get("Room.001")
+    portal = bpy.data.objects.get("Portal_Entrance")
+    if not room or "Floor" not in room.material_slots:
+        return
+    floor = room.material_slots.find("Floor")
+    M = room.matrix_world
+    me = room.data
+    uv = me.uv_layers.active.data
+    door = None
+    if portal:
+        pb = [portal.matrix_world @ v.co for v in portal.data.vertices]
+        door = (min(v.x for v in pb), min(v.y for v in pb), max(v.y for v in pb), min(v.z for v in pb))
+    for p in me.polygons:
+        n = (M.to_3x3() @ p.normal).normalized()
+        c = M @ p.center
+        if p.material_index == floor or n.z < 0.9 or abs(c.z) > 0.01:
+            continue
+        # Only the bit in front of the door (the foyer's own floor is Floor already).
+        if not door or not (door[0] - 3 < c.x < door[0] and door[1] - 0.01 <= c.y <= door[2] + 0.01):
+            continue
+        p.material_index = floor
+        for li in p.loop_indices:
+            w = M @ me.vertices[me.loops[li].vertex_index].co
+            uv[li].uv = (w.x, w.y)  # the Floor's UVs are world x, y (see src/floor.js)
+    if door:
+        sole_plate(*door)
+
+
+def sole_plate(x, y0, y1, z):
+    d, h, k, g = SOLE["depth"], SOLE["height"], SOLE["chamfer"], SOLE["gap"]
+    back = x - g
+    front = back - d
+    # Its profile across the doorway: flat on the floor, chamfered down at the front.
+    profile = [(front, z), (front + k, z + h), (back, z + h), (back, z)]
+    verts = [(px, y, pz) for y in (y0, y1) for px, pz in profile]
+    faces = [(0, 3, 2, 1), (4, 5, 6, 7)] + [(i, i + 1, i + 5, i + 4) for i in range(3)] + [(3, 0, 4, 7)]
+    me = bpy.data.meshes.new("SolePlate")
+    me.from_pydata(verts, [], faces)
+    me.validate()
+    me.update()
+    for f in me.polygons:
+        f.use_smooth = False
+    mat = bpy.data.materials.new("SolePlate")
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = SOLE["color"]
+    bsdf.inputs["Metallic"].default_value = SOLE["metallic"]
+    bsdf.inputs["Roughness"].default_value = SOLE["roughness"]
+    me.materials.append(mat)
+    o = bpy.data.objects.new("SolePlate", me)
+    o["nocollide"] = 1
+    bpy.data.collections["Left"].objects.link(o)
 
 
 def split_covers():
