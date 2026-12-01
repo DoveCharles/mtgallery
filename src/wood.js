@@ -241,3 +241,139 @@ export function oakMaterial({
   material.customProgramCacheKey = () => 'quarter-sawn-oak';
   return material;
 }
+
+// Shou sugi ban (the diorama, after a photo): boards charred black, the char split into
+// "alligator" scales, longer along the grain than across, by deep dark cracks. The scales
+// bulge a little and catch a dull silvery sheen; the cracks are matte. Boards are laid flat,
+// one above another, with a dark seam between. In world space (a metre is a metre).
+const CHAR = /* glsl */ `
+uniform vec3 charDeep;
+uniform vec3 charBlack;
+uniform vec3 charSheen;
+uniform float charBoard;
+uniform vec2 charScale;
+uniform float charBump;
+varying vec3 vChar;
+varying vec3 vCharNormal;
+float charHeight; // set by charAt
+
+float charHash(vec3 p) {
+  p = fract(p * 0.3183099 + 0.1) * 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+vec2 charHash2(vec2 p, float s) {
+  return vec2(charHash(vec3(p, s)), charHash(vec3(p.yx + 7.3, s + 3.1)));
+}
+float charNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(charHash(i), charHash(i + vec3(1, 0, 0)), f.x), mix(charHash(i + vec3(0, 1, 0)), charHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(charHash(i + vec3(0, 0, 1)), charHash(i + vec3(1, 0, 1)), f.x), mix(charHash(i + vec3(0, 1, 1)), charHash(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
+}
+float charFbm(vec3 p) {
+  float sum = 0.0;
+  float amp = 0.5;
+  for (int i = 0; i < 4; i++) {
+    sum += amp * charNoise(p);
+    p *= 2.03;
+    amp *= 0.5;
+  }
+  return sum;
+}
+// Cells round jittered points: (distance to the nearest, to the next nearest, the nearest's id).
+vec4 charCells(vec2 p, float seed) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float d1 = 8.0, d2 = 8.0;
+  vec2 id = vec2(0.0);
+  for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++) {
+      vec2 o = vec2(x, y);
+      vec2 r = o + 0.1 + 0.8 * charHash2(i + o, seed) - f;
+      float d = dot(r, r);
+      if (d < d1) { d2 = d1; d1 = d; id = i + o; }
+      else if (d < d2) d2 = d;
+    }
+  return vec4(sqrt(d1), sqrt(d2), id);
+}
+// Colour (linear) and roughness at g: x across the grain, y along it (m).
+vec4 charAt(vec2 g) {
+  float board = floor(g.x / charBoard);
+  float bh = charHash(vec3(board, 4.1, 1.9));
+  float across = fract(g.x / charBoard);
+  float edge = min(across, 1.0 - across) * charBoard; // to the nearest seam
+  float seam = 1.0 - smoothstep(0.018, 0.018 + max(0.01, fwidth(edge) * 1.5), edge);
+  float lip = smoothstep(0.25, 0.0, across); // each board's lower edge in the shadow of the one above
+  // The scales: cells stretched along the grain, wavering, a little bigger on some boards.
+  vec2 c = vec2(g.y / charScale.x, g.x / charScale.y) * (0.85 + 0.3 * bh);
+  c += (vec2(charFbm(vec3(c * 0.35, bh * 9.0)), charFbm(vec3(c * 0.35 + 5.2, bh * 9.0))) - 0.5) * vec2(0.9, 0.5);
+  vec4 cell = charCells(c, bh * 31.0);
+  float gap = cell.y - cell.x; // 0 on a crack
+  float aa = fwidth(gap);
+  float crackWidth = 0.04 + 0.07 * charNoise(vec3(c * 0.8, 2.0));
+  float crack = 1.0 - smoothstep(crackWidth, crackWidth + max(0.05, aa * 1.5), gap);
+  crack *= 1.0 - 0.6 * smoothstep(0.3, 0.9, aa); // too fine to see: fades to a grey
+  float dome = 1.0 - smoothstep(0.0, 0.7, cell.x);
+  float scale = charHash(vec3(cell.zw, bh * 5.0));
+  // Fine fibre along the grain on the scales' faces.
+  float fibre = charNoise(vec3(g.y * 30.0, g.x * 900.0, bh * 11.0));
+  fibre *= 1.0 - smoothstep(0.3, 1.0, fwidth(g.x * 900.0));
+  charHeight = dome * 0.5 + fibre * 0.12 - crack - seam * 1.4 + across * 0.6;
+  vec3 colour = mix(charBlack, charSheen, (0.25 + 0.75 * scale) * (0.3 + 0.7 * dome) * (0.6 + 0.4 * fibre));
+  colour = mix(colour, charDeep, max(crack, seam));
+  colour *= (0.8 + 0.4 * charFbm(vec3(g.x * 1.5, g.y * 0.5, bh * 3.0))) * (1.0 - 0.6 * lip);
+  float rough = mix(0.32 + 0.2 * scale - 0.12 * dome, 1.0, max(crack, seam));
+  return vec4(colour, rough);
+}
+vec4 charBoardAt() {
+  vec3 n = abs(vCharNormal);
+  vec2 g = n.y > max(n.x, n.z) ? vChar.zx : vec2(vChar.y, n.x > n.z ? vChar.z : vChar.x);
+  return charAt(g);
+}
+vec3 charBumped(vec3 surfPos, vec3 n) {
+  vec3 dpx = dFdx(surfPos);
+  vec3 dpy = dFdy(surfPos);
+  vec3 r1 = cross(dpy, n);
+  vec3 r2 = cross(n, dpx);
+  float det = dot(dpx, r1);
+  vec3 grad = sign(det) * (dFdx(charHeight) * r1 + dFdy(charHeight) * r2);
+  return normalize(abs(det) * n - charBump * grad);
+}
+`;
+
+export function charredMaterial({
+  side = THREE.FrontSide,
+  deep = 0x040404, // in the cracks
+  black = 0x221f1d,
+  sheen = 0x8c8782, // the scales' tops
+  board = 0.36, // how wide the boards are
+  scale = new THREE.Vector2(0.18, 0.05), // a scale's size, along the grain and across it
+  bump = 0.004,
+} = {}) {
+  const material = new THREE.MeshStandardMaterial({ side, roughness: 1, metalness: 0 });
+  material.name = 'ShouSugiBan';
+  const uniforms = {
+    charDeep: { value: linear(deep) },
+    charBlack: { value: linear(black) },
+    charSheen: { value: linear(sheen) },
+    charBoard: { value: board },
+    charScale: { value: scale },
+    charBump: { value: bump },
+  };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vChar;\nvarying vec3 vCharNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChar = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCharNormal = normalize(mat3(modelMatrix) * objectNormal);');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${CHAR}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 charred = charBoardAt();\ndiffuseColor.rgb *= charred.rgb;')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= charred.a;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = charBumped(-vViewPosition, normal);');
+  };
+  material.customProgramCacheKey = () => 'shou-sugi-ban';
+  return material;
+}

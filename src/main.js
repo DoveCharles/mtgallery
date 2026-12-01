@@ -18,7 +18,7 @@ import { addDownlights } from './foyer.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
 import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
-import { woodMaterial, oakMaterial } from './wood.js';
+import { charredMaterial, oakMaterial } from './wood.js';
 import { steelMaterial } from './steel.js';
 import { hangPaintings } from './paintings.js';
 import { starsMaterial } from './stars.js';
@@ -131,7 +131,7 @@ const LINKS = [
 // elsewhere), at the scale their UVs had it.
 const CONCRETE = 'concrete_layers_02';
 const ROOM_CONCRETE_REPEAT = 1;
-// Meshes given the procedural wood (src/wood.js), cut from one block in the first's space.
+// Meshes given charred shou sugi ban boards (src/wood.js).
 const WOOD = ['Dierama', 'DieramaDoors'];
 // Frames' finishes: their materials (by name, under the named object) replaced by stained oak
 // (src/wood.js) or grey powder-coated steel (src/steel.js), after the real ones. Each keeps its
@@ -575,7 +575,7 @@ async function start() {
     });
     const block = room.root.getObjectByName(WOOD[0]);
     if (block) {
-      const wood = woodMaterial({ space: block, side: block.material.side });
+      const wood = charredMaterial({ side: block.material.side });
       for (const name of WOOD) {
         const o = room.root.getObjectByName(name);
         if (o?.isMesh) o.material = wood;
