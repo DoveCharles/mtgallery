@@ -14,8 +14,8 @@ exported scaled up by SCALE. glTF has no Glass BSDF, so glass materials are expo
 clear, mostly transparent surfaces instead. The .blend itself is left untouched.
 
 The Left room is a cinema: the "CardMovie" screen shows every sentence once, and the
-"Curtains" in front of it open as you walk in (see src/movie.js, which also mirrors the
-curtains to the screen's other side). It used to be the sentence cards instead, with CARDS
+"Curtains" in front of it open as you walk in (see src/movie.js, which makes them in code,
+pleated, down to the floor; no stage). It used to be the sentence cards instead, with CARDS
 on: the "Card" mesh is the template for them, and the game lays one card per line of
 public/sentences.txt over the faces of the Room mesh's "Floor" vertex group, copied out
 here into a `cardarea` mesh (see src/cards.js). With CARDS off the template is dropped.
@@ -232,7 +232,11 @@ def tag_cards(keep):
 
 
 def tag_cinema():
-    """The curtains change size as you walk in, so they're walked through."""
+    """The curtains change size as you walk in, so they're walked through. And there's no
+    stage (left out: the floor runs flat under it, and the curtains hang to the floor)."""
+    stage = bpy.data.objects.get("Stage")
+    if stage:
+        bpy.data.objects.remove(stage)
     curtains = bpy.data.objects.get("Curtains")
     if curtains:
         curtains["nocollide"] = 1

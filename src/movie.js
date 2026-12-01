@@ -8,7 +8,8 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // screens like the lobby's (a copy of its "CardScreens" panels, scaled to the screen's width),
 // and their text behaves like the lobby's for now: each panel works through its own shuffle
 // of the sentences, a new one every INTERVALS seconds, with a tick (see screens.js). The
-// "Curtains" in front of them (made here as two pleated drapes, see pleats(); the .blend's one side only says where they hang) start
+// "Curtains" in front of them (made here as two pleated drapes down to the floor, see pleats(); the .blend's one side only
+// says where they hang) start
 // shut, lit from the front by a row of CURTAIN_LIGHT spots. Once you're TRIGGER of the
 // way from the cinema's back wall to the screen the show starts by itself: the house lights
 // (the curtain lights and the floor strips) dim over DIM_TIME, then the curtains part over
@@ -50,7 +51,7 @@ const STRIP_LIGHT = { height: 0.25, intensity: 6, tilt: 0.35 }; // its area ligh
 // The spots on the closed curtains, lighting them from the front like the Red Room's: hidden
 // up by the ceiling (`below` m under it), `out` m in front of them, evenly spaced across the
 // pair of them (half a gap in from each end), each aimed `aim` of the way up what shows of
-// them (above the stage), its beam cut off `cut` of the way up: the bottom of the curtains
+// them (above any stage), its beam cut off `cut` of the way up: the bottom of the curtains
 // stays dark, under a soft scalloped edge that the folds make wavy.
 const CURTAIN_LIGHT = { count: 12, out: 4, below: 0.02, aim: 0.8, cut: 0.33, intensity: 12, decay: 1, penumbra: 0.4, color: 0xffd8b0 };
 // The curtains are velvet: their colour from the .blend, a little deeper (BODY of it), with
@@ -102,6 +103,8 @@ export async function addMovie(level, world, listener) {
   };
   const hit = (from, dir) => hitAll(from, dir)[0]?.point;
   const down = new THREE.Vector3(0, -1, 0);
+  // The floor straight under the curtains (they hang right down to it).
+  const floorUnder = (cb) => hit(cb.getCenter(new THREE.Vector3()), down)?.y ?? cb.min.y;
   // The back wall: walk out from the screen in STEPs, keeping HIGH of the way from the floor
   // to the ceiling (both slope with the rake; that high, above the doorways into the
   // cinema), until a wall (not the floor or ceiling) is in the way. `path` keeps the height
@@ -323,7 +326,7 @@ export async function addMovie(level, world, listener) {
       const face = Math.max(cb.min.dot(front), cb.max.dot(front)); // the curtains' front, along `front`
       // Both curtains together, closed: this one's far edge from the middle of the screen, either side.
       const span = 2 * Math.max(...[cb.min, cb.max].map((c) => Math.abs(c.dot(right) - center.dot(right))));
-      const foot = Math.max(cb.min.y, stageBox?.max.y ?? -Infinity); // what shows of them, above the stage
+      const foot = Math.max(floorUnder(cb), stageBox?.max.y ?? -Infinity); // what shows of them, above any stage
       const L = CURTAIN_LIGHT;
       for (let i = 0; i < L.count; i++) {
         const across = ((i + 0.5) / L.count - 0.5) * span;
@@ -378,14 +381,15 @@ export async function addMovie(level, world, listener) {
       const openWidth = Math.abs(ends[1] - ends[0]);
       const closedWidth = outer + OVERLAP;
       const plane = (cb.min.dot(front) + cb.max.dot(front)) / 2;
+      const hem = floorUnder(cb) + DRAPE.clear;
       const drapes = [-1, 1].map((side, k) =>
         pleats({
           material: curtain.material,
           origin: center.clone().addScaledVector(right, side * outer).addScaledVector(front, plane - center.dot(front) + (k ? 1 : -1) * DRAPE.stagger),
           along: right.clone().multiplyScalar(-side), // from the outer edge towards the middle
           out: front,
-          bottom: cb.min.y,
-          height: cb.max.y - cb.min.y,
+          bottom: hem,
+          height: cb.max.y - hem,
           closedWidth,
           seed: k + 1,
         }),
@@ -502,8 +506,9 @@ export async function addMovie(level, world, listener) {
 // times as wide as it hangs then, so the folds are already deep; `jitter` how much one fold's
 // depth differs from the next, `crease` how sharp their ridges are (1 a sine, lower sharper),
 // `flare` how much deeper they are at the hem than at the top; `stagger` m the two curtains
-// sit apart (front to back), so where they overlap one hangs in front.
-const DRAPE = { fold: 0.6, fullness: 1.7, jitter: 0.4, crease: 0.6, flare: 0.35, stagger: 0.09, segments: 10, rows: 24 };
+// sit apart (front to back), so where they overlap one hangs in front; `clear` m their hem
+// hangs above the floor.
+const DRAPE = { clear: 0.01, fold: 0.6, fullness: 1.7, jitter: 0.4, crease: 0.6, flare: 0.35, stagger: 0.09, segments: 10, rows: 24 };
 
 // One curtain: a sheet of `rows` × folds·`segments` quads hung from `origin` (its outer top
 // corner's foot: x along `along`, depth along `out`), `height` tall. set(width) pleats it to
