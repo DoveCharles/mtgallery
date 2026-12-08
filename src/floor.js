@@ -16,13 +16,17 @@ const METAL = { color: 0x8c8f93, metalness: 0.85, roughness: 0.38, normal: 1 };
 // and fine speckle, over a tile `tile` units square (big, so it doesn't look repeated).
 const WEAR = { amount: 0.15, smudge: 0.75, tile: 3, pixels: 512, seed: 7 };
 
-export function metalFloor(root, name = 'Floor') {
+// With `worldUVs`, the floor's UVs are first set from its world position (for a room whose
+// floor wasn't UV'd in Blender units). Only for a mesh that is all floor.
+export function metalFloor(root, name = 'Floor', { worldUVs = false } = {}) {
   let material = null;
+  root.updateMatrixWorld(true);
   root.traverse((o) => {
     if (!o.isMesh) return;
     const list = [o.material].flat();
     const i = list.findIndex((m) => m?.name === name);
     if (i < 0) return;
+    if (worldUVs && !Array.isArray(o.material)) setWorldUVs(o);
     material ??= new THREE.MeshStandardMaterial({
       name: 'MetalZigzag',
       color: METAL.color,
@@ -37,6 +41,19 @@ export function metalFloor(root, name = 'Floor') {
     else o.material = material;
   });
   return material;
+}
+
+// UVs as the cinema's floors have them: world x and z, in metres. (A copy of the attribute:
+// the room's other parts may share it.)
+function setWorldUVs(mesh) {
+  const pos = mesh.geometry.attributes.position;
+  const uv = new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2);
+  const v = new THREE.Vector3();
+  for (let k = 0; k < pos.count; k++) {
+    v.fromBufferAttribute(pos, k).applyMatrix4(mesh.matrixWorld);
+    uv.setXY(k, v.x, v.z);
+  }
+  mesh.geometry.setAttribute('uv', uv);
 }
 
 // The floor's roughness (green, as three reads it): METAL.roughness, varied by WEAR.

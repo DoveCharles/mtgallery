@@ -51,15 +51,15 @@ document.body.prepend(renderer.domElement);
 // The cinema's foyer (room 5555 left) used to have the lobby's sentence screens on its wall
 // (see screens.js); it's just a foyer with doors now. true brings them back.
 const FOYER_SCREENS = false;
-// Rooms whose "Floor" material is zigzag metal strips (see floor.js).
-const METAL_FLOORS = new Set(['room5555-left']);
-// Rooms whose walls (these materials; the ceilings share them; the diorama room's floor and the
-// bedrooms' white too) get a little wear in their roughness, and the pale ones `tint`, in their
+// Rooms whose "Floor" material is zigzag metal strips (see floor.js): the cinema's, and the
+// diorama's and cube's rooms (room 5555 right) the same, its UVs reset to the cinema's scale.
+const METAL_FLOORS = { 'room5555-left': {}, 'room5555-right': { worldUVs: true } };
+// Rooms whose walls (these materials; the ceilings share them; the bedrooms' white too) get a little wear in their roughness, and the pale ones `tint`, in their
 // colour (see wear.js).
 const PALE = { tint: 0.12 };
 const WORN_WALLS = {
   'room5555-left': { 'Material.003': PALE, CinemaWall: {} },
-  'room5555-right': { 'Material.003': PALE, Floor: PALE },
+  'room5555-right': { 'Material.003': PALE },
   'bedroom-closed': { Room: PALE, Material: PALE },
   'bedroom-open': { Room: PALE, Material: PALE },
 };
@@ -105,7 +105,7 @@ const BULB_DARK = { 'room5555-left': 0.2 };
 // `spill`, a wider area light facing down from it, so the sides are lit more from above.
 const BULB_ROOM = {
   world: 'room5555-right',
-  light: 0.07,
+  light: 0.22, // (raised from 0.07 so the diorama box reads in the dark)
   tint: 0xfff3e2, // its sky and bounce light: what spills off the spot's, warm white
   spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
   bounce: { intensity: 0.8, colour: 0xfff3e2, size: 1 },
@@ -687,7 +687,7 @@ async function start() {
     };
     setWorld.lights = worldLights;
     rooms.forEach((room, i) => {
-      if (METAL_FLOORS.has(roomNames[i])) metalFloor(room.root); // (before the shade zones patch it)
+      if (METAL_FLOORS[roomNames[i]]) metalFloor(room.root, 'Floor', METAL_FLOORS[roomNames[i]]); // (before the shade zones patch it)
       if (WORN_WALLS[roomNames[i]]) wallWear(room.root, WORN_WALLS[roomNames[i]]);
       const shade = SHADE[roomNames[i]];
       const ceiling = shade && room.root.getObjectByName(shade.under);
