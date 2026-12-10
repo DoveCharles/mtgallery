@@ -102,15 +102,13 @@ const BULB_DARK = { 'room5555-left': 0.2 };
 // light, `tint`ed, in place of the room's own shade, which it overrides), so the bulb lights it, and a square spotlight (see squareSpot) falls on the diorama,
 // its footprint and `margin` m round it, from `above` m over its top (low, so its light comes
 // at its sides steeply enough to light them too).
-// The floor it lights bounces some back: `bounce`, a dim area light lying on that square, facing
-// up, so the diorama's sides aren't left black. And the spot's lamp spills light round its beam:
+// The spot's lamp spills light round its beam:
 // `spill`, a wider area light facing down from it, so the sides are lit more from above.
 const BULB_ROOM = {
   world: 'room5555-right',
   light: 0.3,
   tint: 0xfff3e2, // its sky and bounce light: what spills off the spot's, warm white
   spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
-  bounce: { intensity: 1.6, colour: 0xfff3e2, size: 1 },
   spill: { intensity: 1.2, colour: 0xfff3e2, size: 1.6 },
 };
 
@@ -459,7 +457,7 @@ function addDioramaSpot(room) {
     scene.add(l);
     return l;
   };
-  return [spot, area(BULB_ROOM.bounce, c.y + 0.02, true), area(BULB_ROOM.spill, top + above, false)];
+  return [spot, area(BULB_ROOM.spill, top + above, false)];
 }
 
 // Room 5555 (right)'s spotlights (see GALLERY), and an update for the frames' to brighten as
