@@ -352,9 +352,9 @@ vec3 charBumped(vec3 surfPos, vec3 n) {
 
 export function charredMaterial({
   side = THREE.FrontSide,
-  deep = 0x030303, // in the cracks
-  black = 0x121110,
-  sheen = 0x2a2826, // the scales' crowns, faintly
+  deep = 0x070707, // in the cracks
+  black = 0x22201e,
+  sheen = 0x46423e, // the scales' crowns, faintly
   board = 0.36, // how wide the boards are
   scale = new THREE.Vector2(0.07, 0.02), // a scale's size, along the grain and across it
   bump = 0.004,

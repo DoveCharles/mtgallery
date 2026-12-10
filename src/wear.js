@@ -76,6 +76,7 @@ export function wallWear(root, materials) {
       if (!m?.isMeshStandardMaterial || !(m.name in materials) || done.has(m)) continue;
       done.add(m);
       const tint = materials[m.name]?.tint ?? 0;
+      const amount = materials[m.name]?.amount ?? WALL.amount;
       const before = m.onBeforeCompile.bind(m);
       const key = m.customProgramCacheKey.bind(m)();
       m.onBeforeCompile = (shader, renderer) => {
@@ -103,10 +104,10 @@ export function wallWear(root, materials) {
           .replace('#include <map_fragment>', `#include <map_fragment>\nfloat wear = surfaceWear();\ndiffuseColor.rgb *= 1.0 + ${tint.toFixed(3)} * wear;`)
           .replace(
             '#include <roughnessmap_fragment>',
-            `#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 + ${WALL.amount.toFixed(3)} * wear), 0.0, 1.0);`,
+            `#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * (1.0 + ${amount.toFixed(3)} * wear), 0.0, 1.0);`,
           );
       };
-      m.customProgramCacheKey = () => `${key}+wear${tint}`;
+      m.customProgramCacheKey = () => `${key}+wear${tint}/${amount}`;
       m.needsUpdate = true;
     }
   });

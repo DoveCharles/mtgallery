@@ -22,6 +22,7 @@ const uniforms = {
   shadeMax: { value: Array.from({ length: MAX_ZONES }, () => new THREE.Vector3(-1e9, -1e9, -1e9)) },
   shadeK: { value: Array(MAX_ZONES).fill(1) },
   shadeTint: { value: Array.from({ length: MAX_ZONES }, () => new THREE.Color(1, 1, 1)) },
+  shadeOverride: { value: Array(MAX_ZONES).fill(0) },
   voidMin: { value: Array.from({ length: MAX_VOIDS }, () => new THREE.Vector3(1e9, 1e9, 1e9)) },
   voidMax: { value: Array.from({ length: MAX_VOIDS }, () => new THREE.Vector3(-1e9, -1e9, -1e9)) },
   voidFacing: { value: Array.from({ length: MAX_VOIDS }, () => new THREE.Vector3()) },
@@ -47,9 +48,10 @@ let voidCount = 0;
 const patched = new WeakSet();
 
 // Adds the zones under `objects` (or world boxes; `light` of the light reaches them) and
-// patches every standard material under `root`.
+// patches every standard material under `root`. Zones overlapping take the darkest, unless
+// one is an `override`: inside that, its light is the light, whatever zone it's also in.
 // Returns the index of the first zone it adds, for setShadeZone.
-export function applyShadeZones(root, objects, light, tint = 0xffffff) {
+export function applyShadeZones(root, objects, light, tint = 0xffffff, { override = false } = {}) {
   const first = zoneCount;
   for (const o of objects) {
     if (zoneCount === MAX_ZONES) break;
@@ -58,6 +60,7 @@ export function applyShadeZones(root, objects, light, tint = 0xffffff) {
     uniforms.shadeMax.value[zoneCount].copy(b.max);
     uniforms.shadeK.value[zoneCount] = light;
     uniforms.shadeTint.value[zoneCount].set(tint);
+    uniforms.shadeOverride.value[zoneCount] = override ? 1 : 0;
     zoneCount++;
   }
 
@@ -114,6 +117,7 @@ uniform vec3 shadeMin[${MAX_ZONES}];
 uniform vec3 shadeMax[${MAX_ZONES}];
 uniform float shadeK[${MAX_ZONES}];
 uniform vec3 shadeTint[${MAX_ZONES}];
+uniform float shadeOverride[${MAX_ZONES}];
 uniform vec3 voidMin[${MAX_VOIDS}];
 uniform vec3 voidMax[${MAX_VOIDS}];
 uniform vec3 voidFacing[${MAX_VOIDS}];
@@ -136,7 +140,13 @@ vec3 shadeAt(vec3 p) {
   for (int i = 0; i < ${MAX_ZONES}; i++) {
     vec3 q = max(shadeMin[i] - p, p - shadeMax[i]);
     float d = max(max(q.x, q.y), q.z); // distance outside the zone (<= 0 inside)
-    shade = min(shade, mix(shadeK[i] * shadeTint[i], vec3(1.0), smoothstep(0.0, ${FEATHER.toFixed(2)}, d)));
+    if (shadeOverride[i] < 0.5) shade = min(shade, mix(shadeK[i] * shadeTint[i], vec3(1.0), smoothstep(0.0, ${FEATHER.toFixed(2)}, d)));
+  }
+  for (int i = 0; i < ${MAX_ZONES}; i++) {
+    if (shadeOverride[i] < 0.5) continue;
+    vec3 q = max(shadeMin[i] - p, p - shadeMax[i]);
+    float d = max(max(q.x, q.y), q.z);
+    shade = mix(shadeK[i] * shadeTint[i], shade, smoothstep(0.0, ${FEATHER.toFixed(2)}, d));
   }
   return shade;
 }`,

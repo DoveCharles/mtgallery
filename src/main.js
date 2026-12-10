@@ -54,12 +54,13 @@ const FOYER_SCREENS = false;
 // Rooms whose "Floor" material is zigzag metal strips (see floor.js): the cinema's, and the
 // diorama's and cube's rooms (room 5555 right) the same, its UVs reset to the cinema's scale.
 const METAL_FLOORS = { 'room5555-left': {}, 'room5555-right': { worldUVs: true } };
-// Rooms whose walls (these materials; the ceilings share them; the bedrooms' white too) get a little wear in their roughness, and the pale ones `tint`, in their
-// colour (see wear.js).
+// Rooms whose walls (these materials; the ceilings share them; the bedrooms' white too) get a
+// little wear (see wear.js): in their roughness (by `amount`, else wear.js's), and in the pale
+// ones' colour too (by `tint`).
 const PALE = { tint: 0.12 };
 const WORN_WALLS = {
   'room5555-left': { 'Material.003': PALE, CinemaWall: {} },
-  'room5555-right': { 'Material.003': PALE },
+  'room5555-right': { 'Material.003': { tint: 0.04, amount: 0.05 } }, // fainter: the diorama's and cube's rooms
   'bedroom-closed': { Room: PALE, Material: PALE },
   'bedroom-open': { Room: PALE, Material: PALE },
 };
@@ -97,7 +98,7 @@ const LIGHT_BOX = 'BulbRoom';
 // (see bulb.js), so it doesn't look lit in the dim room.
 const BULB_DARK = { 'room5555-left': 0.2 };
 // The lightbulb's room is in shade too (all of LIGHT_BOX gets `light` of the sky and bounce
-// light, `tint`ed), so the bulb lights it, and a square spotlight (see squareSpot) falls on the diorama,
+// light, `tint`ed, in place of the room's own shade, which it overrides), so the bulb lights it, and a square spotlight (see squareSpot) falls on the diorama,
 // its footprint and `margin` m round it, from `above` m over its top (low, so its light comes
 // at its sides steeply enough to light them too).
 // The floor it lights bounces some back: `bounce`, a dim area light lying on that square, facing
@@ -105,7 +106,7 @@ const BULB_DARK = { 'room5555-left': 0.2 };
 // `spill`, a wider area light facing down from it, so the sides are lit more from above.
 const BULB_ROOM = {
   world: 'room5555-right',
-  light: 0.22, // (raised from 0.07 so the diorama box reads in the dark)
+  light: 0.3,
   tint: 0xfff3e2, // its sky and bounce light: what spills off the spot's, warm white
   spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
   bounce: { intensity: 0.8, colour: 0xfff3e2, size: 1 },
@@ -703,7 +704,7 @@ async function start() {
         room.root.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(lightBox);
         setLightBox(box);
-        if (roomNames[i] === BULB_ROOM.world) applyShadeZones(room.root, [box], BULB_ROOM.light, BULB_ROOM.tint);
+        if (roomNames[i] === BULB_ROOM.world) applyShadeZones(room.root, [box], BULB_ROOM.light, BULB_ROOM.tint, { override: true });
         room.root.userData.lightBox = box;
         lightBox.removeFromParent();
       }
