@@ -305,7 +305,7 @@ vec4 charAt(vec2 g) {
   float bh = charHash(vec3(board, 4.1, 1.9));
   float across = fract(g.x / charBoard);
   float edge = min(across, 1.0 - across) * charBoard; // to the nearest seam
-  float seam = 1.0 - smoothstep(0.018, 0.018 + max(0.01, fwidth(edge) * 1.5), edge);
+  float seam = 1.0 - smoothstep(0.003, 0.003 + max(0.003, fwidth(edge) * 1.5), edge); // a gap ~1 cm across
   float lip = smoothstep(0.25, 0.0, across); // each board's lower edge in the shadow of the one above
   // The scales: cells stretched along the grain, wavering, a little bigger on some boards.
   vec2 c = vec2(g.y / charScale.x, g.x / charScale.y) * (0.85 + 0.3 * bh);
