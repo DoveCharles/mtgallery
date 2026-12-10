@@ -578,7 +578,7 @@ export async function addMovie(level, world, listener) {
 const DRAPE = {
   clear: 0.004, fold: 0.6, fullness: 1.7, jitter: 0.65, crease: 0.7, creaseJitter: 0.12, flare: 0.35,
   uneven: 0.35, lean: 0.3, swell: 0.3, waves: 2.5, ripple: 0.12, stagger: 0.09, segments: 14, rows: 32,
-  bend: 0.22, rest: 0.55, restJitter: 0.6, pool: 1, kickRows: 14,
+  bend: 0.08, rest: 0.06, restJitter: 0.6, pool: 0.3, kickRows: 8,
 };
 
 // One curtain: a sheet of `rows` × folds·`segments` quads hung from `origin` (its outer top
@@ -590,18 +590,17 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
   const rows = DRAPE.rows + kickRows; // the bottom `kickRows` rest on the floor
   const kick = rest + (Math.PI / 2) * bend; // the cloth that does, from its edge to where it hangs
   const hang = height - bend; // what hangs straight
-  // Along row r, from the resting edge: how far out it lies, how high, the cloth to it, how
-  // far out along what rests on the floor (1 at its edge, 0 from the bend up), and how far it
-  // has turned from hanging to lying flat (`turn`, 0 to 1).
+  // Along row r, from the resting edge: how far out it lies, how high, the cloth to it, and how
+  // far out along what rests on the floor (1 at its edge, 0 from the bend up).
   const row = (r) => {
     if (r >= kickRows) {
       const v = (r - kickRows) / DRAPE.rows;
-      return { v, forward: 0, y: bottom + bend + v * hang, s: kick + v * hang, floor: 0, flat: 0, turn: 0 };
+      return { v, forward: 0, y: bottom + bend + v * hang, s: kick + v * hang, floor: 0, flat: 0 };
     }
     const s = (r / kickRows) * kick;
-    if (s <= rest) return { v: 0, forward: bend + rest - s, y: bottom, s, floor: 1 - s / rest, flat: rest - s, turn: 1 };
+    if (s <= rest) return { v: 0, forward: bend + rest - s, y: bottom, s, floor: 1 - s / rest, flat: rest - s };
     const a = (s - rest) / bend; // round the bend, from lying flat to hanging
-    return { v: 0, forward: bend * (1 - Math.sin(a)), y: bottom + bend * (1 - Math.cos(a)), s, floor: 0, flat: 0, turn: 1 - a };
+    return { v: 0, forward: bend * (1 - Math.sin(a)), y: bottom + bend * (1 - Math.cos(a)), s, floor: 0, flat: 0 };
   };
   const folds = Math.max(1, Math.round(closedWidth / fold));
   const cols = folds * segments;
@@ -657,8 +656,8 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
     const wavelength = width / folds;
     const deep = Math.sqrt(Math.max(0, (cloth / 2) ** 2 - (wavelength / 2) ** 2)) / 2;
     for (let r = 0; r <= rows; r++) {
-      const { v, forward, y, floor, flat, turn } = row(r);
-      const taper = 1 + flare * (0.5 - v); // deeper at the hem
+      const { v, forward, y, floor, flat } = row(r);
+      const taper = (1 + flare * (0.5 - v)) * (1 + pool * floor); // deeper at the hem, and out on the floor
       for (let c = 0; c <= cols; c++) {
         const t = c / segments; // in folds
         // Shut flat at the outer edge (it's hung there), and a sharper-ridged sine.
@@ -666,15 +665,11 @@ function pleats({ material, origin, along, out, bottom, height, closedWidth, see
         const shape = Math.sign(wave) * Math.abs(wave) ** smooth(creases, t);
         const sway = 1 + swell * blend((i) => Math.sin(swells[i][0] * Math.PI * v + swells[i][1]), t) * (0.4 + 0.6 * (1 - v));
         const small = blend((i) => ripples[i][0] * Math.sin(4 * Math.PI * t + ripples[i][1]), t);
-        const depth = deep * taper * sway * smooth(depths, t);
-        const d = depth * (shape + small);
+        const d = deep * taper * sway * smooth(depths, t) * (shape + small);
         const x = (c / cols + (smooth(shifts, t) + smooth(leans, t) * (1 - v)) / folds) * width;
         // What lies on the floor reaches further out on some folds than others.
         const reach = forward + (smooth(rests, t) - 1) * flat;
-        // Where it lies on the floor its folds stand up as ridges (rising out along it by `pool`),
-        // rather than lying flat in long points out over the floor.
-        const ridge = (Math.max(0, d + depth) / 2) * (1 + pool * floor);
-        p.copy(origin).addScaledVector(along, x).addScaledVector(out, d * (1 - turn) + reach).setY(y + ridge * turn);
+        p.copy(origin).addScaledVector(along, x).addScaledVector(out, d + reach).setY(y);
         position.setXYZ(r * (cols + 1) + c, p.x, p.y, p.z);
       }
     }
