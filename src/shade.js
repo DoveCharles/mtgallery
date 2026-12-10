@@ -99,6 +99,9 @@ function patchMaterials(root) {
       // On top of any patch the material has already (the procedural wood's, say).
       const before = m.onBeforeCompile.bind(m);
       const key = m.customProgramCacheKey.bind(m)();
+      // A material's userData.shadeReflect, if set, is the light its reflections get in place
+      // of the zones' (so a metal floor mirrors the sky alike in every room).
+      const reflect = m.userData.shadeReflect;
       m.onBeforeCompile = (shader, renderer) => {
         before(shader, renderer);
         Object.assign(shader.uniforms, uniforms);
@@ -160,7 +163,7 @@ vec3 shadeAt(vec3 p) {
   irradiance *= shade;
   iblIrradiance *= shade;
   #if defined( RE_IndirectSpecular )
-    radiance *= shade;
+    radiance *= ${reflect === undefined ? 'shade' : `vec3(${reflect.toFixed(4)})`};
   #endif
 }`,
           )
@@ -170,7 +173,7 @@ vec3 shadeAt(vec3 p) {
 #include <dithering_fragment>`,
           );
       };
-      m.customProgramCacheKey = () => `${key}+shade`;
+      m.customProgramCacheKey = () => `${key}+shade${reflect ?? ''}`;
       m.needsUpdate = true;
     }
   });

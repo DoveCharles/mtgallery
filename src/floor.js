@@ -17,8 +17,9 @@ const METAL = { color: 0x8c8f93, metalness: 0.85, roughness: 0.38, normal: 1 };
 const WEAR = { amount: 0.15, smudge: 0.75, tile: 3, pixels: 512, seed: 7 };
 
 // With `worldUVs`, the floor's UVs are first set from its world position (for a room whose
-// floor wasn't UV'd in Blender units). Only for a mesh that is all floor.
-export function metalFloor(root, name = 'Floor', { worldUVs = false } = {}) {
+// floor wasn't UV'd in Blender units). Only for a mesh that is all floor. With `reflect`, its
+// reflections get that much of the sky, whatever shade zone it's in (see shade.js).
+export function metalFloor(root, name = 'Floor', { worldUVs = false, reflect } = {}) {
   let material = null;
   root.updateMatrixWorld(true);
   root.traverse((o) => {
@@ -37,6 +38,7 @@ export function metalFloor(root, name = 'Floor', { worldUVs = false } = {}) {
       normalScale: new THREE.Vector2(METAL.normal, METAL.normal),
       side: list[i].side,
     });
+    if (reflect !== undefined) material.userData.shadeReflect = reflect;
     if (Array.isArray(o.material)) o.material[i] = material;
     else o.material = material;
   });

@@ -52,8 +52,9 @@ document.body.prepend(renderer.domElement);
 // (see screens.js); it's just a foyer with doors now. true brings them back.
 const FOYER_SCREENS = false;
 // Rooms whose "Floor" material is zigzag metal strips (see floor.js): the cinema's, and the
-// diorama's and cube's rooms (room 5555 right) the same, its UVs reset to the cinema's scale.
-const METAL_FLOORS = { 'room5555-left': {}, 'room5555-right': { worldUVs: true } };
+// diorama's and cube's rooms (room 5555 right) the same, its UVs reset to the cinema's scale,
+// and its reflections only as bright as the cinema's (its shade, see SHADE), however lit the room.
+const METAL_FLOORS = { 'room5555-left': {}, 'room5555-right': { worldUVs: true, reflect: 0.06 } };
 // Rooms whose walls (these materials; the ceilings share them; the bedrooms' white too) get a
 // little wear (see wear.js): in their roughness (by `amount`, else wear.js's), and in the pale
 // ones' colour too (by `tint`).
