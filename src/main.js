@@ -109,8 +109,8 @@ const BULB_ROOM = {
   light: 0.3,
   tint: 0xfff3e2, // its sky and bounce light: what spills off the spot's, warm white
   spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
-  bounce: { intensity: 0.8, colour: 0xfff3e2, size: 1 },
-  spill: { intensity: 0.35, colour: 0xfff3e2, size: 1.6 },
+  bounce: { intensity: 1.6, colour: 0xfff3e2, size: 1 },
+  spill: { intensity: 1.2, colour: 0xfff3e2, size: 1.6 },
 };
 
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
