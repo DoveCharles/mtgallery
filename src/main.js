@@ -13,6 +13,7 @@ import { addCards } from './cards.js';
 import { addSentenceScreens } from './screens.js';
 import { addMovie, BLOOM as MOVIE_BLOOM } from './movie.js';
 import { metalFloor } from './floor.js';
+import { addCeilingFixture } from './fixtures.js';
 import { wallWear } from './wear.js';
 import { addDownlights } from './foyer.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
@@ -460,6 +461,21 @@ function addDioramaSpot(room) {
   return [spot, area(BULB_ROOM.spill, top + above, false)];
 }
 
+// Square spotlight fixtures on the ceiling over the diorama and the cube on its plinth (the
+// look of the spots on them, see fixtures.js), before the room's shade zones patch it. Returns
+// their lenses.
+function addSpotFixtures(root) {
+  const over = (names) => {
+    const objects = names.map((n) => root.getObjectByName(n)).filter(Boolean);
+    if (!objects.length) return null;
+    const box = new THREE.Box3();
+    for (const o of objects) box.expandByObject(o);
+    const at = box.getCenter(new THREE.Vector3()).setY(box.max.y + 0.01);
+    return addCeilingFixture(root, at, [...objects, root.getObjectByName(LIGHT_BOX)].filter(Boolean));
+  };
+  return [over(WOOD), over(GALLERY.plinth.objects)].filter(Boolean);
+}
+
 // Room 5555 (right)'s spotlights (see GALLERY), and an update for the frames' to brighten as
 // the player comes up to them (and the eye to line up with the paintings).
 function addGallerySpots(room) {
@@ -647,6 +663,7 @@ async function start() {
   let floor = null;
   let floorReveal = 0;
   let setWorld;
+  const fixtureGlows = []; // the spot fixtures' lenses (see addSpotFixtures)
   // A studio's softboxes, for the keypads' steel and the lightbulb's glass to reflect.
   const roomEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
   for (const room of rooms) room.root.traverse((o) => {
@@ -687,6 +704,7 @@ async function start() {
     };
     setWorld.lights = worldLights;
     rooms.forEach((room, i) => {
+      if (roomNames[i] === GALLERY.world) fixtureGlows.push(...addSpotFixtures(room.root));
       if (METAL_FLOORS[roomNames[i]]) metalFloor(room.root, 'Floor', METAL_FLOORS[roomNames[i]]); // (before the shade zones patch it)
       if (WORN_WALLS[roomNames[i]]) wallWear(room.root, WORN_WALLS[roomNames[i]]);
       const shade = SHADE[roomNames[i]];
@@ -848,12 +866,13 @@ async function start() {
 
   const ao = new AmbientOcclusion(renderer, scene, camera);
   // Card text too: its letter quads are solid in the AO's normal pass and would come out as black bars.
-  ao.hidden = [...portals.screens, ...cards.map((c) => c.getObjectByName('CardText')), ...screens.flatMap((s) => s.meshes), ...movies.flatMap((m) => m.meshes), ...bulbs.flatMap((b) => b.meshes), ...videos.flatMap((v) => v.meshes), ...downlights.flatMap((d) => d.meshes), ...spaceMeshes, ...tvScreens];
+  ao.hidden = [...portals.screens, ...cards.map((c) => c.getObjectByName('CardText')), ...screens.flatMap((s) => s.meshes), ...movies.flatMap((m) => m.meshes), ...bulbs.flatMap((b) => b.meshes), ...videos.flatMap((v) => v.meshes), ...downlights.flatMap((d) => d.meshes), ...fixtureGlows, ...spaceMeshes, ...tvScreens];
   const bloom = new Bloom(renderer, scene, camera);
   if (keypads) bloom.add(keypads.glowMeshes);
   for (const b of bulbs) bloom.add(b.glows);
   for (const m of movies) bloom.add(m.glows);
   for (const d of downlights) bloom.add(d.glows);
+  bloom.add(fixtureGlows);
   await warmUp(portals, ao, bloom, setWorld);
   overlay.classList.add('hidden');
 
