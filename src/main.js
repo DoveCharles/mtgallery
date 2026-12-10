@@ -463,7 +463,7 @@ function addDioramaSpot(room) {
 
 // Square spotlight fixtures on the ceiling over the diorama and the cube on its plinth (the
 // look of the spots on them, see fixtures.js), before the room's shade zones patch it. Returns
-// their lenses.
+// their lenses and halos.
 function addSpotFixtures(root) {
   // Turned as the first of `names` is (its square spot is, see addDioramaSpot).
   const over = (names) => {
@@ -476,7 +476,7 @@ function addSpotFixtures(root) {
     const yaw = Math.atan2(-facing.z, facing.x);
     return addCeilingFixture(root, at, [...objects, root.getObjectByName(LIGHT_BOX)].filter(Boolean), yaw);
   };
-  return [over(WOOD), over(GALLERY.plinth.objects)].filter(Boolean);
+  return [over(WOOD), over(GALLERY.plinth.objects)].filter(Boolean).flat();
 }
 
 // Room 5555 (right)'s spotlights (see GALLERY), and an update for the frames' to brighten as
@@ -666,7 +666,7 @@ async function start() {
   let floor = null;
   let floorReveal = 0;
   let setWorld;
-  const fixtureGlows = []; // the spot fixtures' lenses (see addSpotFixtures)
+  const fixtureGlows = []; // the spot fixtures' lenses and halos (see addSpotFixtures)
   // A studio's softboxes, for the keypads' steel and the lightbulb's glass to reflect.
   const roomEnv = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
   for (const room of rooms) room.root.traverse((o) => {
@@ -875,7 +875,6 @@ async function start() {
   for (const b of bulbs) bloom.add(b.glows);
   for (const m of movies) bloom.add(m.glows);
   for (const d of downlights) bloom.add(d.glows);
-  bloom.add(fixtureGlows);
   await warmUp(portals, ao, bloom, setWorld);
   overlay.classList.add('hidden');
 

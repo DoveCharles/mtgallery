@@ -306,7 +306,7 @@ vec4 charAt(vec2 g) {
   float across = fract(g.x / charBoard);
   float edge = min(across, 1.0 - across) * charBoard; // to the nearest seam
   float seam = 1.0 - smoothstep(0.003, 0.003 + max(0.003, fwidth(edge) * 1.5), edge); // a gap ~1 cm across
-  float lip = smoothstep(0.25, 0.0, across); // each board's lower edge in the shadow of the one above
+  float lip = smoothstep(0.04, 0.0, across); // each board's lower edge in the shadow of the one above (~1.5 cm)
   // The scales: cells stretched along the grain, wavering, a little bigger on some boards.
   vec2 c = vec2(g.y / charScale.x, g.x / charScale.y) * (0.85 + 0.3 * bh);
   c += (vec2(charFbm(vec3(c * 0.35, bh * 9.0)), charFbm(vec3(c * 0.35 + 5.2, bh * 9.0))) - 0.5) * vec2(0.9, 0.5);
@@ -326,11 +326,11 @@ vec4 charAt(vec2 g) {
   fibre *= 1.0 - smoothstep(0.3, 1.0, fwidth(g.x * 900.0));
   float grit = charNoise(vec3(g * 400.0, bh * 13.0));
   grit = mix(grit, 0.5, smoothstep(0.3, 1.0, fwidth(g.x * 400.0)));
-  charHeight = dome * 0.35 * split + fibre * 0.15 + grit * 0.1 - crack - seam * 1.4 + across * 0.6;
+  charHeight = dome * 0.35 * split + fibre * 0.15 + grit * 0.1 - crack - seam * 1.4 + across * 0.1;
   // Almost all charcoal: only a faint lift on some scales' crowns and a little grit.
   vec3 colour = mix(charBlack, charSheen, scale * dome * split * 0.5 + grit * 0.15);
   colour = mix(colour, charDeep, max(crack, seam));
-  colour *= (0.85 + 0.3 * charFbm(vec3(g.x * 1.5, g.y * 0.5, bh * 3.0))) * (1.0 - 0.5 * lip);
+  colour *= (0.85 + 0.3 * charFbm(vec3(g.x * 1.5, g.y * 0.5, bh * 3.0))) * (1.0 - 0.3 * lip);
   float rough = mix(0.5 + 0.25 * scale - 0.15 * dome * split + 0.1 * grit, 1.0, max(crack, seam));
   return vec4(colour, rough);
 }
@@ -358,13 +358,14 @@ export function charredMaterial({
   board = 0.36, // how wide the boards are
   scale = new THREE.Vector2(0.07, 0.02), // a scale's size, along the grain and across it
   bump = 0.004,
+  lift = 1.45, // all of it brighter, by this (linear)
 } = {}) {
   const material = new THREE.MeshStandardMaterial({ side, roughness: 1, metalness: 0 });
   material.name = 'ShouSugiBan';
   const uniforms = {
-    charDeep: { value: linear(deep) },
-    charBlack: { value: linear(black) },
-    charSheen: { value: linear(sheen) },
+    charDeep: { value: linear(deep).multiplyScalar(lift) },
+    charBlack: { value: linear(black).multiplyScalar(lift) },
+    charSheen: { value: linear(sheen).multiplyScalar(lift) },
     charBoard: { value: board },
     charScale: { value: scale },
     charBump: { value: bump },
