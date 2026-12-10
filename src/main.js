@@ -465,13 +465,16 @@ function addDioramaSpot(room) {
 // look of the spots on them, see fixtures.js), before the room's shade zones patch it. Returns
 // their lenses.
 function addSpotFixtures(root) {
+  // Turned as the first of `names` is (its square spot is, see addDioramaSpot).
   const over = (names) => {
     const objects = names.map((n) => root.getObjectByName(n)).filter(Boolean);
     if (!objects.length) return null;
     const box = new THREE.Box3();
     for (const o of objects) box.expandByObject(o);
     const at = box.getCenter(new THREE.Vector3()).setY(box.max.y + 0.01);
-    return addCeilingFixture(root, at, [...objects, root.getObjectByName(LIGHT_BOX)].filter(Boolean));
+    const facing = new THREE.Vector3(1, 0, 0).transformDirection(objects[0].matrixWorld);
+    const yaw = Math.atan2(-facing.z, facing.x);
+    return addCeilingFixture(root, at, [...objects, root.getObjectByName(LIGHT_BOX)].filter(Boolean), yaw);
   };
   return [over(WOOD), over(GALLERY.plinth.objects)].filter(Boolean);
 }
