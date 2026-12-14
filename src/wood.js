@@ -416,7 +416,7 @@ vec4 charBoardAt() {
   // cut, the eye's ray is followed down to its floor (so the floor shifts against the face as
   // you move), or, if it meets the side first, that's what shows: a wall, lit where it faces
   // up into the light and dark where it faces down. The upper edge shades the floor below it.
-  // Floor and walls are the same char, the floor darker.
+  // Floor and walls are the same char, the floor black.
   float floorShade = -1.0; // -1: on the face; else on the floor, this bright
   float wallLight = -1.0; // -1: not on a wall; else how much it faces the light
   for (int i = 0; i < CHAR_ARROWS; i++) {
@@ -437,7 +437,7 @@ vec4 charBoardAt() {
       p = vChar + down;
       // In the shadow of the edge above when the light's way up (in the face) leaves the cut.
       float lit = smoothstep(0.0, 0.004, -charArrowShape(qf + up * CHAR_CUT * 1.6, l));
-      floorShade = mix(0.12, 0.35, lit);
+      floorShade = mix(0.02, 0.05, lit); // black
     } else {
       // On the wall: the side the ray met, its normal (into the cut) from the shape's slope.
       vec2 e = vec2(0.001, 0.0);
