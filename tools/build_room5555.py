@@ -245,7 +245,6 @@ def tag_cinema():
     curtains = bpy.data.objects.get("Curtains")
     if curtains:
         curtains["nocollide"] = 1
-    corridor_floor()
     cinema_walls()
 
 
@@ -276,16 +275,19 @@ def cinema_walls():
             p.material_index = index
 
 
-# The cinema's way in (the corridor from the foyer to the door's portal) has a floor of its
-# own in the .blend: it's the foyer's (metal, see src/floor.js) right up to the door, ending
-# in a SOLE plate there (along x, Blender units: `depth` deep, `height` tall, its top
+# Each room's way in (the corridor from the room to the door's portal: the cinema's foyer,
+# the diorama's and cube's rooms) has a floor of its own in the .blend: it's the room's (metal,
+# see src/floor.js) right up to the door, ending in a SOLE plate there (along x, Blender units: `depth` deep, `height` tall, its top
 # chamfered `chamfer` in at the front; `gap` clear of the portal).
 SOLE = {"depth": 0.16, "height": 0.014, "chamfer": 0.025, "gap": 0.002,
         "color": (0.2623, 0.2747, 0.2918, 1), "metallic": 0.85, "roughness": 0.38}  # the floor's METAL (src/floor.js), linear
 
 
-def corridor_floor():
-    room = bpy.data.objects.get("Room.001")
+ROOM_MESH = {"Left": "Room.001", "Right": "Room"}  # the mesh with each variant's corridor
+
+
+def corridor_floor(keep):
+    room = bpy.data.objects.get(ROOM_MESH[keep])
     portal = bpy.data.objects.get("Portal_Entrance")
     if not room or "Floor" not in room.material_slots:
         return
@@ -310,10 +312,10 @@ def corridor_floor():
             w = M @ me.vertices[me.loops[li].vertex_index].co
             uv[li].uv = (w.x, w.y)  # the Floor's UVs are world x, y (see src/floor.js)
     if door:
-        sole_plate(*door)
+        sole_plate(keep, *door)
 
 
-def sole_plate(x, y0, y1, z):
+def sole_plate(keep, x, y0, y1, z):
     d, h, k, g = SOLE["depth"], SOLE["height"], SOLE["chamfer"], SOLE["gap"]
     back = x - g
     front = back - d
@@ -336,7 +338,7 @@ def sole_plate(x, y0, y1, z):
     me.materials.append(mat)
     o = bpy.data.objects.new("SolePlate", me)
     o["nocollide"] = 1
-    bpy.data.collections["Left"].objects.link(o)
+    bpy.data.collections[keep].objects.link(o)
 
 
 def split_covers():
@@ -416,6 +418,7 @@ def build(keep):
         wax_rows()
     tag_cards(keep)
     tag_cinema()
+    corridor_floor(keep)
 
     # Everything under one scaled root (scaling the objects themselves would change
     # their bevel/solidify modifiers).
