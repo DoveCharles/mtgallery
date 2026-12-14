@@ -10,8 +10,8 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // of the sentences, a new one every INTERVALS seconds, with a tick (see screens.js). The
 // "Curtains" in front of them (made here as two pleated drapes down to the floor, see pleats(); the .blend's one side only
 // says where they hang) start
-// shut, lit from the front by a CURTAIN_LIGHT. Once you're TRIGGER of the
-// way from the cinema's back wall to the screen you're taken in hand: walked to a seat
+// shut, lit from the front by a CURTAIN_LIGHT. As you cross the
+// cinema threshold, you're walked to a seat
 // SEAT_AT of the way down the middle, turning to face the screen, while the house lights
 // (the curtain lights and the floor strips) dim over DIM_TIME. Seated, the view is held on the
 // screen, and SETTLE s later the curtains part over OPEN_TIME, then the screens start. Try
@@ -27,7 +27,7 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 
 
 // Of the way from the cinema's back wall to the screen:
-const TRIGGER = 0.25; // the show starts
+const TRIGGER = 0; // just as you cross the inner face of the doorway
 const WALL_AT = 0.5; // the invisible wall
 const SEAT_AT = 0.42; // where you're walked to (down the middle)
 const SETTLE = 4; // s seated before the curtains part
