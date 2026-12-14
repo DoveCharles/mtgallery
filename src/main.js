@@ -94,7 +94,7 @@ const GALLERY = {
   frames: { objects: ['WaxFrame', 'WaxFrame001'], margin: 0.3, out: 2.5, intensity: 70, near: 5, far: 11, ease: 1.5 },
   covers: { material: 'WaxCover', reveal: 2.5, hide: 3, fade: 2.5 },
   eye: { near: 2.5, far: 5 },
-  hang: 1.8, // m, the player's eyeHeight
+  hang: 1.8, // m above the floor
 };
 // Walls that are pure black (see addVoid in shade.js): in each world, the wall the named screen
 // hangs on, all along under the ceiling (its doorways stay as they are).
@@ -195,7 +195,7 @@ const GLASS_CARDS = {
   // them through the glass `thread` [radius, pitch] m. Part metal: fully, it mirrors the navy
   // floor and reads black.
   standoffs: { radius: 0.0065, inset: 0.028, cap: [0.009, 0.0015], thread: [0.004, 0.0015], colour: 0xeff0f0, metalness: 0.5, roughness: 0.28 },
-  centre: 1.8, // eye height (the player's eyeHeight)
+  centre: 1.8, // m above the floor
   from: [-55, 1.6, -15.8],
   toward: [0, 0, 1], // ([-1, 0, 0] for the grid on the far end wall)
   ior: 1.52,

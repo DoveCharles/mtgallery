@@ -23,8 +23,8 @@ const JOY_RADIUS = 50; // px the knob can travel from the base's centre
 export class Player {
   radius = 0.3;
   height = 1.95;
-  eyeHeight = 1.8;
-  eyeTarget = 1.8; // scroll sets this; eyeHeight eases toward it
+  eyeHeight = 1.9558; // 6 ft 5 in
+  eyeTarget = this.eyeHeight; // scroll sets this; eyeHeight eases toward it
   eyePull = null; // {height, amount 0..1}: draws the eye from eyeTarget toward height (the wax paintings)
   minEye = 0.5;
   maxEye = 3;
