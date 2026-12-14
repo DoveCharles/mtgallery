@@ -132,6 +132,7 @@ const BULB_DARK = { 'room5555-left': 0.2 };
 // at its sides steeply enough to light them too).
 // The spot's lamp spills light round its beam:
 // `spill`, a wider area light facing down from it, so the sides are lit more from above.
+const DEBUG_DIORAMA_HEIGHT = false;
 const BULB_ROOM = {
   world: 'room5555-right',
   light: 0.3,
@@ -1200,7 +1201,7 @@ async function start() {
     }
   }
   const box = worldRoots[BULB_ROOM.world]?.getObjectByName(BULB_ROOM.spot.object);
-  if (box) debugDioramaHeight(box, [level, ...rooms], player, portals);
+  if (DEBUG_DIORAMA_HEIGHT && box) debugDioramaHeight(box, [level, ...rooms], player, portals);
   const doorPortals = keypads?.doors.map((_, i) => portals.byId.get(`door${i}`)) ?? [];
 
   // After the intro (or after Esc), clicking the scene captures the mouse again.
