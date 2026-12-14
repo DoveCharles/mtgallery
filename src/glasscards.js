@@ -17,10 +17,14 @@ const MARGIN = 0.09; // of the card's width, kept clear of text all round
 const LINE = 1.22; // line height, in ems
 const MAX_LINES = 4;
 
-// `wall`: where on it (room-local, metres) a ray from `from` along `toward` first meets it
-// (the grid's centre is there, at `centre` m above the floor) and which way it faces.
+// The wall is the first face of the room a ray from `from` (room-local, metres) along `toward`
+// meets. With `layout` 'grid' the grid's centre is there, `columns` wide; with 'line' the cards
+// are in one row along the whole wall, from end to end (where it meets the walls either side),
+// each in the middle of an equal share of it. Either way their middles are `centre` m above the
+// floor.
 export function addGlassCards(root, config, shadeFrom) {
-  const { texts, columns, card, gap, sheet, standOff, centre, from, toward, ior, pass, edge, edgeGlow, clear, frost } = config;
+  const { texts, layout = 'grid', card, gap, sheet, standOff, centre, from, toward, ior, pass, edge, edgeGlow, clear, frost } = config;
+  const columns = layout === 'line' ? texts.length : config.columns;
   const roomMesh = root.getObjectByName('Room');
   if (!roomMesh) return null;
   root.updateMatrixWorld(true);
@@ -44,8 +48,23 @@ export function addGlassCards(root, config, shadeFrom) {
   group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal));
   group.position.copy(hit.point).setY(floorY + centre).addScaledVector(normal, standOff + sheet / 2);
 
+  // A line runs the wall's length: its ends are where a ray along it, just off it, meets the
+  // walls either side.
+  let length = 0;
+  if (layout === 'line') {
+    const along = group.position.clone().addScaledVector(normal, 0.3);
+    const end = (sign) => new THREE.Raycaster(along, right.clone().multiplyScalar(sign)).intersectObject(roomMesh, true)[0]?.distance;
+    const [l, r] = [end(-1), end(1)];
+    if (l === undefined || r === undefined) return null;
+    group.position.addScaledVector(right, (r - l) / 2);
+    length = l + r;
+  }
+
   const rows = Math.ceil(texts.length / columns);
-  const map = frostMap(texts, columns, rows, card, clear, frost);
+  // The texture's cells (a square-ish grid of them, whatever the layout).
+  const atlasColumns = Math.ceil(Math.sqrt(texts.length));
+  const atlasRows = Math.ceil(texts.length / atlasColumns);
+  const map = frostMap(texts, atlasColumns, atlasRows, card, clear, frost);
 
   const shaded = (m) => Object.assign(m, { onBeforeCompile: shadeFrom?.onBeforeCompile, customProgramCacheKey: shadeFrom?.customProgramCacheKey });
   const glass = (extra) => {
@@ -61,9 +80,10 @@ export function addGlassCards(root, config, shadeFrom) {
   const materials = [cut, cut, cut, cut, front, back];
 
   const [w, h] = card;
+  const spots = [];
   texts.forEach((_, i) => {
-    const col = i % columns;
-    const row = Math.floor(i / columns);
+    const col = i % atlasColumns;
+    const row = Math.floor(i / atlasColumns);
     const geometry = new THREE.BoxGeometry(w, h, sheet);
     // The front face's corners onto this card's cell (the canvas's top is v = 1).
     const uv = geometry.attributes.uv;
@@ -74,10 +94,12 @@ export function addGlassCards(root, config, shadeFrom) {
       const v = index.getX(k);
       if (done.has(v)) continue;
       done.add(v);
-      uv.setXY(v, (col + uv.getX(v)) / columns, 1 - (row + 1 - uv.getY(v)) / rows);
+      uv.setXY(v, (col + uv.getX(v)) / atlasColumns, 1 - (row + 1 - uv.getY(v)) / atlasRows);
     }
     const mesh = new THREE.Mesh(geometry, materials);
-    mesh.position.set((col - (columns - 1) / 2) * (w + gap), ((rows - 1) / 2 - row) * (h + gap), 0);
+    if (layout === 'line') mesh.position.set(((i + 0.5) / texts.length - 0.5) * length, 0, 0);
+    else mesh.position.set(((i % columns) - (columns - 1) / 2) * (w + gap), ((rows - 1) / 2 - Math.floor(i / columns)) * (h + gap), 0);
+    spots.push(mesh.position.clone());
     mesh.receiveShadow = true;
     mesh.name = `GlassCard${i + 1}`;
     group.add(mesh);
@@ -85,14 +107,12 @@ export function addGlassCards(root, config, shadeFrom) {
   root.parent.add(group);
   group.updateMatrixWorld(true);
 
-  // The wall behind the grid, `margin` m round it, for a light to fall on.
-  const wallRect = (margin) => {
-    const hw = ((columns * w + (columns - 1) * gap) / 2) + margin;
-    const hh = ((rows * h + (rows - 1) * gap) / 2) + margin;
-    const z = -(standOff + sheet / 2);
-    return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => group.localToWorld(new THREE.Vector3(x, y, z)));
-  };
-  return { group, meshes: group.children, materials: [front, back, cut], wallRect, normal };
+  // The wall behind the grid (or behind each card), `margin` m round it, for a light to fall on.
+  const z = -(standOff + sheet / 2);
+  const rect = (cx, cy, hw, hh) => [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => group.localToWorld(new THREE.Vector3(cx + x, cy + y, z)));
+  const wallRect = (margin) => rect(0, 0, (columns * w + (columns - 1) * gap) / 2 + margin, (rows * h + (rows - 1) * gap) / 2 + margin);
+  const cardRects = (margin) => spots.map((p) => rect(p.x, p.y, w / 2 + margin, h / 2 + margin));
+  return { group, meshes: group.children, materials: [front, back, cut], wallRect, cardRects, normal };
 }
 
 // The cards' frosting: each card's text in its cell, centred, all at one size (the largest at

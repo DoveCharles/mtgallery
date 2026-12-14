@@ -141,13 +141,15 @@ const BULB_ROOM = {
 };
 // The glass cards in the diorama's room (see glasscards.js): a grid `columns` wide of sheets of
 // low-iron (Optiwhite) glass, `card` m (w, h) and `sheet` m thick, `gap` m apart, hung `standOff`
-// m off the room's far wall (the first wall a ray `from` a point in the room, room-local metres,
-// meets going `toward`), the grid's middle `centre` m above the floor, in reading order. The
+// m off a wall (the first wall a ray `from` a point in the room, room-local metres, meets going
+// `toward`), the grid's middle `centre` m above the floor, in reading order. Or (`layout` 'line')
+// all in one row, equally spaced along the whole wall, left to right as you face it. The
 // glass is clear (`clear`); each card's words are frosted into its front face (`frost`: rougher,
 // and letting through less, the rest scattered white). Each sheet lets through `pass` of the
 // light (linear rgb: low-iron glass is near neutral); its cut edges are its pale `edge`.
 // A square spotlight from the ceiling (`spot`) lights the wall `margin` m round them, from `out`
-// m in front of it.
+// m in front of it; in a line, each card gets its own square, from one of `lights` spotlights
+// along the wall (each lighting its share of the cards).
 const GLASS_CARDS = {
   world: 'room5555-right',
   texts: [
@@ -177,21 +179,22 @@ const GLASS_CARDS = {
     'Over Pa',
     'Passed experience past',
   ],
+  layout: 'line', // the long wall across the room from the Dierama ('grid': 5 x 5 on the far end wall)
   columns: 5,
   card: [0.5, 0.35],
   sheet: 0.008,
   gap: 0.12,
   standOff: 0.03,
-  centre: 1.6,
+  centre: 1.8, // eye height (the player's eyeHeight)
   from: [-55, 1.6, -15.8],
-  toward: [-1, 0, 0],
+  toward: [0, 0, 1], // ([-1, 0, 0] for the grid on the far end wall)
   ior: 1.52,
   pass: [0.94, 0.95, 0.945],
   edge: 0xd2e8e2,
   edgeGlow: 0.015,
   clear: { transmission: 1, roughness: 0.03 },
   frost: { transmission: 0.12, roughness: 0.7 },
-  spot: { margin: 0.4, out: 3, intensity: 60 },
+  spot: { margin: 0.4, out: 3, intensity: 60, lights: 3 },
 };
 
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
@@ -514,27 +517,30 @@ function tvLight(screen) {
 
 // A spotlight from `from` whose light falls exactly on the quadrilateral `corners` (four
 // points on a surface, in order): the cone just takes them in, and a mask (the light's map,
-// projected as its shadow camera sees) cuts the light to their outline, hard edged.
-function squareSpot(from, corners, { intensity, colour = 0xfff3e2 }) {
+// projected as its shadow camera sees) cuts the light to their outline, hard edged. Or, given
+// `shapes` (quadrilaterals, `corners` all their points), to each of theirs.
+function squareSpot(from, corners, { intensity, colour = 0xfff3e2 }, shapes = [corners]) {
   const target = corners.reduce((sum, c) => sum.add(c), new THREE.Vector3()).divideScalar(corners.length);
   const view = new THREE.PerspectiveCamera(); // as three aims the light's shadow camera
   view.position.copy(from);
   view.lookAt(target);
   view.updateMatrixWorld();
-  const flat = corners.map((c) => {
+  const project = (c) => {
     const p = c.clone().applyMatrix4(view.matrixWorldInverse);
     return new THREE.Vector2(p.x / -p.z, p.y / -p.z);
-  });
-  const reach = Math.max(...flat.map((p) => p.length())) * 1.05; // tan of the cone's angle
-  const size = 512;
+  };
+  const reach = Math.max(...corners.map((c) => project(c).length())) * 1.05; // tan of the cone's angle
+  const size = shapes.length > 1 ? 2048 : 512; // small squares in a wide cone need the finer mask
   const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, size, size);
   ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  for (const p of flat) ctx.lineTo((p.x / reach / 2 + 0.5) * size, (0.5 - p.y / reach / 2) * size);
-  ctx.fill();
+  for (const shape of shapes) {
+    ctx.beginPath();
+    for (const p of shape.map(project)) ctx.lineTo((p.x / reach / 2 + 0.5) * size, (0.5 - p.y / reach / 2) * size);
+    ctx.fill();
+  }
   const light = new THREE.SpotLight(colour, intensity, 0, Math.atan(reach), 0, 2);
   light.map = new THREE.CanvasTexture(canvas);
   light.position.copy(from);
@@ -1030,12 +1036,20 @@ async function start() {
   glassRoom?.getObjectByName('Room')?.traverse((o) => o.isMesh && o.material.onBeforeCompile && (shadeFrom ??= o.material));
   const glassCards = glassRoom && addGlassCards(glassRoom, GLASS_CARDS, shadeFrom);
   if (glassCards) {
-    const { margin, out, intensity } = GLASS_CARDS.spot;
-    const rect = glassCards.wallRect(margin);
-    const middle = rect.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(4);
-    const ceiling = new THREE.Raycaster(middle.clone().addScaledVector(glassCards.normal, out), new THREE.Vector3(0, 1, 0)).intersectObject(glassRoom.getObjectByName('Room'), true)[0];
-    const from = middle.clone().addScaledVector(glassCards.normal, out).setY((ceiling?.point.y ?? middle.y + 4) - 0.05);
-    setWorld?.lights[GLASS_CARDS.world]?.push(squareSpot(from, rect, { intensity }));
+    const { margin, out, intensity, lights } = GLASS_CARDS.spot;
+    // Each light: from the ceiling, `out` in front of the middle of what it lights.
+    const spot = (shapes) => {
+      const corners = shapes.flat();
+      const middle = corners.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(corners.length);
+      const below = middle.clone().addScaledVector(glassCards.normal, out);
+      const ceiling = new THREE.Raycaster(below, new THREE.Vector3(0, 1, 0)).intersectObject(glassRoom.getObjectByName('Room'), true)[0];
+      const from = below.setY((ceiling?.point.y ?? middle.y + 4) - 0.05);
+      setWorld?.lights[GLASS_CARDS.world]?.push(squareSpot(from, corners, { intensity }, shapes));
+    };
+    if (GLASS_CARDS.layout === 'line') {
+      const rects = glassCards.cardRects(margin);
+      for (let i = 0; i < lights; i++) spot(rects.slice(Math.round((i * rects.length) / lights), Math.round(((i + 1) * rects.length) / lights)));
+    } else spot([glassCards.wallRect(margin)]);
   }
   const downlights = rooms.map((r, i) => DOWNLIT.has(roomNames[i]) && Object.assign(addDownlights(r.root) ?? {}, { world: roomNames[i] })).filter((d) => d?.lights);
   for (const d of downlights) for (const l of d.lights) setWorld?.lights[d.world]?.push(l);
