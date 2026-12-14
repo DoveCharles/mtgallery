@@ -106,16 +106,15 @@ const GALLERY = {
 // concrete (`door`).
 // Box-projected onto the room's walls (measured), so each face reflects what's really on its side.
 const CUBE_PROBE = { object: 'Cube', intensity: 1.25, colour: 0.8, roughness: 0.04, size: 512, door: [3.5, 3.5, 3.4], every: 0.5 };
-// The plinth under the cube is clear glass (its .blend material is a frosted grey): it bends
-// what's behind it (real transmission, so `thickness` m of it), thick glass's faint green-blue
-// (`tint`, reached through `tintDistance` m of it), and reflects the room as the cube does (the
-// cube's probe, box-projected, the plinth left out of its photo), sharp (`roughness`), twice
-// over (a clearcoat). Its edges, where you look along through more of it, are greener and catch
-// the light (`edge`: `width` m in from each edge, `glow` added, `deepen` of the tint over again).
-const PLINTH_GLASS = {
-  object: 'Plinth', ior: 1.5, thickness: 0.65, tint: 0xcdeee2, tintDistance: 1.2, roughness: 0.02, intensity: 1.4,
-  edge: { width: 0.05, glow: 0.08, deepen: 0.6 },
-};
+// The plinth under the cube is a hollow box of sheets of low-iron (Optiwhite) glass, built here
+// in place of its .blend mesh (a solid block, which stays as its collision): four walls (front
+// and back full width, the sides fitted between them) and a lid on top, each `sheet` m thick.
+// The sheets' faces are clear (real transmission, so you see through both walls), reflecting the
+// room as the cube does (the cube's probe, box-projected, the plinth left out of its photo) at
+// `intensity`, sharp (`roughness`). Each sheet lets through `pass` of the light (linear rgb: low-iron
+// glass's ~91%, its faint aqua), so what's seen through two walls is a touch dimmer. Their cut
+// edges are the pale aqua of low-iron glass (`edge`), catching light along them (`edgeGlow`).
+const PLINTH_GLASS = { object: 'Plinth', sheet: 0.012, ior: 1.52, roughness: 0.02, intensity: 2, pass: [0.89, 0.93, 0.92], edge: 0xcfeae4, edgeGlow: 0.15 };
 const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
 // so it doesn't shine through the walls (see setLightBox).
@@ -524,59 +523,38 @@ function addDioramaSpot(room) {
   return [spot, area(BULB_ROOM.spill, top + above, false)];
 }
 
-// The plinth's glass (see PLINTH_GLASS), keeping the shade zones' patch its old material had.
-function glassPlinth(plinth, probe) {
-  const { ior, thickness, tint, tintDistance, roughness, intensity, edge } = PLINTH_GLASS;
-  const old = plinth.material;
-  const glass = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    metalness: 0,
-    roughness,
-    transmission: 1,
-    ior,
-    thickness,
-    attenuationColor: tint,
-    attenuationDistance: tintDistance,
-    specularIntensity: 1,
-    clearcoat: 1,
-    clearcoatRoughness: 0,
-    envMapIntensity: intensity,
-    side: THREE.FrontSide,
-  });
-  // The edges: how near each point is to one, from where it is in the plinth's own box.
+// The plinth's glass sheets (see PLINTH_GLASS), alongside the solid plinth, which is hidden.
+// Its materials keep the shade zones' patch the plinth's own had.
+function glassPlinth(plinth) {
+  const { sheet: t, ior, roughness, intensity, pass, edge, edgeGlow } = PLINTH_GLASS;
+  const shaded = (m) => Object.assign(m, { onBeforeCompile: plinth.material.onBeforeCompile, customProgramCacheKey: plinth.material.customProgramCacheKey });
+  const face = shaded(new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness, transmission: 1, thickness: 0, ior, specularIntensity: 1, envMapIntensity: intensity, side: THREE.DoubleSide }));
+  face.color.setRGB(...pass, THREE.LinearSRGBColorSpace);
+  const cut = shaded(new THREE.MeshPhysicalMaterial({ color: edge, metalness: 0, roughness: 0.15, emissive: edge, emissiveIntensity: edgeGlow, envMapIntensity: intensity }));
+  // Its extent in its parent (the room), whose up is +y.
   plinth.geometry.computeBoundingBox();
-  const bounds = plinth.geometry.boundingBox;
-  const uniforms = {
-    glassCentre: { value: bounds.getCenter(new THREE.Vector3()) },
-    glassHalf: { value: bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5) },
-    glassTint: { value: new THREE.Color(tint) },
+  const box = plinth.geometry.boundingBox.clone().applyMatrix4(plinth.matrix);
+  const { min, max } = box;
+  const group = new THREE.Group();
+  group.name = 'PlinthGlass';
+  // A sheet from `lo` to `hi`, thin along `axis` (0 x, 1 y, 2 z): its two faces clear, its four cut edges not.
+  const sheet = (lo, hi, axis) => {
+    const size = hi.clone().sub(lo);
+    const materials = [0, 1, 2, 3, 4, 5].map((i) => (i >> 1 === axis ? face : cut)); // BoxGeometry's faces: ±x, ±y, ±z
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), materials);
+    mesh.position.copy(lo).add(hi).multiplyScalar(0.5);
+    group.add(mesh);
   };
-  const shade = old.onBeforeCompile;
-  glass.onBeforeCompile = (shader, renderer) => {
-    shade.call(glass, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGlassLocal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlassLocal = position;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vGlassLocal;\nuniform vec3 glassCentre, glassHalf, glassTint;')
-      .replace(
-        '#include <opaque_fragment>',
-        `{
-          vec3 q = glassHalf - abs(vGlassLocal - glassCentre);
-          float lo = min(q.x, min(q.y, q.z));
-          float hi = max(q.x, max(q.y, q.z));
-          float toEdge = q.x + q.y + q.z - lo - hi; // the second nearest face: an edge where both are near
-          float edge = 1.0 - smoothstep(0.0, ${edge.width.toFixed(3)}, toEdge);
-          outgoingLight = mix(outgoingLight, outgoingLight * glassTint * glassTint, edge * ${edge.deepen.toFixed(2)}) + glassTint * edge * ${edge.glow.toFixed(3)};
-        }
-        #include <opaque_fragment>`,
-      );
-  };
-  glass.customProgramCacheKey = () => `${old.customProgramCacheKey()}|glass`;
-  if (probe.walls) boxProject(glass, probe.walls, probe.centre);
-  plinth.material = glass;
-  return glass;
+  const v = (x, y, z) => new THREE.Vector3(x, y, z);
+  const top = max.y - t; // the walls stop under the lid
+  sheet(v(min.x, min.y, min.z), v(max.x, top, min.z + t), 2); // front and back, full width
+  sheet(v(min.x, min.y, max.z - t), v(max.x, top, max.z), 2);
+  sheet(v(min.x, min.y, min.z + t), v(min.x + t, top, max.z - t), 0); // the sides, between them
+  sheet(v(max.x - t, min.y, min.z + t), v(max.x, top, max.z - t), 0);
+  sheet(v(min.x, top, min.z), v(max.x, max.y, max.z), 1); // the lid
+  plinth.parent.add(group);
+  plinth.visible = false;
+  return { group, meshes: group.children, materials: [face, cut] };
 }
 
 // Square spotlight fixtures on the ceiling over the diorama and the cube on its plinth (the
@@ -1019,17 +997,22 @@ async function start() {
   // (Before the warm-up, so the cube's shader with its probe is compiled with the rest.)
   const cubeObject = galleryRoom?.root.getObjectByName(CUBE_PROBE.object);
   const plinth = galleryRoom?.root.getObjectByName(PLINTH_GLASS.object);
-  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, size: CUBE_PROBE.size, hide: plinth ? [plinth] : [], cover: portals.screens, coverColour: CUBE_PROBE.door, room: galleryRoom.root, through: setWorld && { portals: portals.portals, setWorld, world: GALLERY.world } });
-  const plinthGlass = plinth && cubeProbe && glassPlinth(plinth, cubeProbe);
-  if (plinth) ao.hidden.push(plinth); // see-through: no AO smudged on it
+  const plinthGlass = plinth && glassPlinth(plinth);
+  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, size: CUBE_PROBE.size, hide: plinthGlass ? [plinthGlass.group] : [], cover: portals.screens, coverColour: CUBE_PROBE.door, room: galleryRoom.root, through: setWorld && { portals: portals.portals, setWorld, world: GALLERY.world } });
+  if (plinthGlass) {
+    ao.hidden.push(...plinthGlass.meshes); // see-through: no AO smudged on it
+    if (cubeProbe?.walls) for (const m of plinthGlass.materials) boxProject(m, cubeProbe.walls, cubeProbe.centre);
+  }
   let probeAge = Infinity;
   const updateCubeProbe = () => {
     setWorld?.(GALLERY.world);
     cubeProbe.update(renderer, scene);
     setWorld?.(portals.world);
-    if (plinthGlass && plinthGlass.envMap !== cubeProbe.materials[0]?.envMap) {
-      plinthGlass.envMap = cubeProbe.materials[0]?.envMap ?? null;
-      plinthGlass.needsUpdate = true;
+    for (const m of plinthGlass?.materials ?? []) {
+      const envMap = cubeProbe.materials[0]?.envMap ?? null;
+      if (m.envMap === envMap) continue;
+      m.envMap = envMap;
+      m.needsUpdate = true;
     }
     probeAge = 0;
   };
