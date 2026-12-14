@@ -4,7 +4,8 @@ import * as THREE from 'three';
 // every surface equally, roofed or not, so an indoor space looks as bright as outdoors.
 // A shade zone is everything underneath an object (a ceiling), within its footprint: there
 // surfaces get only `light` of that light (and that tinted `tint`), fading back to full over
-// FEATHER outside it.
+// the FEATHER just inside its edge. (Inside, not out: a box ending at a wall's inner face
+// would otherwise shade the far side of the wall too, e.g. a corridor open to the sky.)
 // Direct light (the sun, which the ceiling already shadows, and area lights) is untouched.
 // The zones are shared by every patched material (the worlds are far apart, and some
 // materials are shared between them).
@@ -143,13 +144,13 @@ vec3 shadeAt(vec3 p) {
   for (int i = 0; i < ${MAX_ZONES}; i++) {
     vec3 q = max(shadeMin[i] - p, p - shadeMax[i]);
     float d = max(max(q.x, q.y), q.z); // distance outside the zone (<= 0 inside)
-    if (shadeOverride[i] < 0.5) shade = min(shade, mix(shadeK[i] * shadeTint[i], vec3(1.0), smoothstep(0.0, ${FEATHER.toFixed(2)}, d)));
+    if (shadeOverride[i] < 0.5) shade = min(shade, mix(shadeK[i] * shadeTint[i], vec3(1.0), smoothstep(-${FEATHER.toFixed(2)}, 0.0, d)));
   }
   for (int i = 0; i < ${MAX_ZONES}; i++) {
     if (shadeOverride[i] < 0.5) continue;
     vec3 q = max(shadeMin[i] - p, p - shadeMax[i]);
     float d = max(max(q.x, q.y), q.z);
-    shade = mix(shadeK[i] * shadeTint[i], shade, smoothstep(0.0, ${FEATHER.toFixed(2)}, d));
+    shade = mix(shadeK[i] * shadeTint[i], shade, smoothstep(-${FEATHER.toFixed(2)}, 0.0, d));
   }
   return shade;
 }`,
