@@ -30,8 +30,8 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 const TRIGGER = 0.25; // the show starts
 const WALL_AT = 0.5; // the invisible wall
 const SEAT_AT = 0.42; // where you're walked to (down the middle)
-const SETTLE = 5; // s seated before the curtains part
-const CARDS_AFTER = 4; // s the curtains stay open on the blank screens before the text starts
+const SETTLE = 4; // s seated before the curtains part
+const CARDS_AFTER = 3; // s the curtains stay open on the blank screens before the text starts
 const TURN = 2.5; // how quickly the view swings round as you're walked (1/s)
 const TRAIL = 0.5; // m between the footsteps kept for the walk out; within LOOP m of an earlier one, the loop since is cut
 const LOOP = 1;
