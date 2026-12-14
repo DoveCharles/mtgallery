@@ -32,18 +32,19 @@ const uniforms = {
   lightBoxMax: { value: new THREE.Vector3(1e9, 1e9, 1e9) },
 };
 
-// The point light's loop, with each light cut off outside the box if it's inside it. The
-// light's position is in view space: back to world space (the view matrix is a rotation and
-// a translation).
-const POINT_LIGHT = 'getPointLightInfo( pointLight, geometryPosition, directLight );';
-const lightsBegin = THREE.ShaderChunk.lights_fragment_begin.includes(POINT_LIGHT)
-  ? THREE.ShaderChunk.lights_fragment_begin.replace(
-      POINT_LIGHT,
-      `${POINT_LIGHT}
-		directLight.color *= lightBoxed( transpose( mat3( viewMatrix ) ) * ( pointLight.position - viewMatrix[ 3 ].xyz ), vShadePos );`,
-    )
+// The point and area lights' loops, with each light cut off outside the box if it's inside it
+// (an area light has no shadow, so the diorama's spill would light room 5555 right's mirror
+// cube through the video wall). The light's position is in view space: back to world space
+// (the view matrix is a rotation and a translation).
+const BOXED = { pointLight: 'getPointLightInfo( pointLight, geometryPosition, directLight );', rectAreaLight: 'rectAreaLight = rectAreaLights[ i ];' };
+const boxed = (light, colour) =>
+  `\n\t\t${colour} *= lightBoxed( transpose( mat3( viewMatrix ) ) * ( ${light}.position - viewMatrix[ 3 ].xyz ), vShadePos );`;
+const lightsBegin = Object.values(BOXED).every((line) => THREE.ShaderChunk.lights_fragment_begin.includes(line))
+  ? THREE.ShaderChunk.lights_fragment_begin
+      .replace(BOXED.pointLight, BOXED.pointLight + boxed('pointLight', 'directLight.color'))
+      .replace(BOXED.rectAreaLight, BOXED.rectAreaLight + boxed('rectAreaLight', 'rectAreaLight.color'))
   : null;
-if (!lightsBegin) console.warn('shade: three.js point light loop changed; light box off');
+if (!lightsBegin) console.warn('shade: three.js light loops changed; light box off');
 let zoneCount = 0;
 let voidCount = 0;
 const patched = new WeakSet();
