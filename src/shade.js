@@ -4,8 +4,9 @@ import * as THREE from 'three';
 // every surface equally, roofed or not, so an indoor space looks as bright as outdoors.
 // A shade zone is everything underneath an object (a ceiling), within its footprint: there
 // surfaces get only `light` of that light (and that tinted `tint`), fading back to full over
-// the FEATHER just inside its edge. (Inside, not out: a box ending at a wall's inner face
-// would otherwise shade the far side of the wall too, e.g. a corridor open to the sky.)
+// FEATHER outside it, except for surfaces out there that face away from it: a box ending at a
+// wall's inner face would otherwise shade the far side of the wall too (e.g. a corridor open to
+// the sky). (Not a fade inside the edge instead: that lit the room's own walls up.)
 // Direct light (the sun, which the ceiling already shadows, and area lights) is untouched.
 // The zones are shared by every patched material (the worlds are far apart, and some
 // materials are shared between them).
@@ -140,18 +141,23 @@ bool inVoid(vec3 p, vec3 n) {
   }
   return false;
 }
-vec3 shadeAt(vec3 p) {
+// How far out of zone i p is (0 inside, 1 from FEATHER out, and 1 for a surface just outside
+// that faces away from it, n being its world normal).
+float shadeOut(int i, vec3 p, vec3 n) {
+  vec3 lo = shadeMin[i] - p, hi = p - shadeMax[i];
+  vec3 q = max(lo, hi);
+  float d = max(max(q.x, q.y), q.z); // distance outside the zone (<= 0 inside)
+  vec3 away = step(0.0, q) * sign(hi - lo); // the sides it's out of
+  return d > 0.0 && any(greaterThan(n * away, vec3(0.5))) ? 1.0 : smoothstep(0.0, ${FEATHER.toFixed(2)}, d);
+}
+vec3 shadeAt(vec3 p, vec3 n) {
   vec3 shade = vec3(1.0);
   for (int i = 0; i < ${MAX_ZONES}; i++) {
-    vec3 q = max(shadeMin[i] - p, p - shadeMax[i]);
-    float d = max(max(q.x, q.y), q.z); // distance outside the zone (<= 0 inside)
-    if (shadeOverride[i] < 0.5) shade = min(shade, mix(shadeK[i] * shadeTint[i], vec3(1.0), smoothstep(-${FEATHER.toFixed(2)}, 0.0, d)));
+    if (shadeOverride[i] < 0.5) shade = min(shade, mix(shadeK[i] * shadeTint[i], vec3(1.0), shadeOut(i, p, n)));
   }
   for (int i = 0; i < ${MAX_ZONES}; i++) {
     if (shadeOverride[i] < 0.5) continue;
-    vec3 q = max(shadeMin[i] - p, p - shadeMax[i]);
-    float d = max(max(q.x, q.y), q.z);
-    shade = mix(shadeK[i] * shadeTint[i], shade, smoothstep(-${FEATHER.toFixed(2)}, 0.0, d));
+    shade = mix(shadeK[i] * shadeTint[i], shade, shadeOut(i, p, n));
   }
   return shade;
 }`,
@@ -161,7 +167,7 @@ vec3 shadeAt(vec3 p) {
             '#include <lights_fragment_maps>',
             `#include <lights_fragment_maps>
 {
-  vec3 shade = shadeAt(vShadePos);
+  vec3 shade = shadeAt(vShadePos, inverseTransformDirection(normal, viewMatrix));
   irradiance *= shade;
   iblIrradiance *= shade;
   #if defined( RE_IndirectSpecular )
