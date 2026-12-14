@@ -297,7 +297,7 @@ const FINISHES = {
   steel: steelMaterial,
 };
 const FRAME_FINISHES = [
-  { object: 'WaxFrame', materials: ['Material.011'], finish: 'brownYakisugi' },
+  { object: 'WaxFrame', materials: ['Material.011', 'WaxCover'], finish: 'brownYakisugi' },
   { object: 'WaxFrame001', materials: ['Material.011', 'WaxCover'], finish: 'steel' },
 ];
 // The wax paintings in the frames (see src/paintings.js), left to right as you face each row,
