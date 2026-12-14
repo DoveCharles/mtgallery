@@ -145,7 +145,7 @@ const BULB_ROOM = {
 // low-iron (Optiwhite) glass, `card` m (w, h) and `sheet` m thick, `gap` m apart, hung `standOff`
 // m off a wall (the first wall a ray `from` a point in the room, room-local metres, meets going
 // `toward`), the grid's middle `centre` m above the floor, in reading order. Or (`layout` 'line')
-// the first two on the left wall, then the rest along the long wall. The
+// the first three on the left wall, then the rest along the long wall. The
 // glass is clear (`clear`); each card's words are frosted into its front face (`frost`: rougher,
 // and letting through less, the rest scattered white). Each sheet lets through `pass` of the
 // light (linear rgb: low-iron glass is near neutral); its cut edges are its pale `edge`.
@@ -186,7 +186,7 @@ const GLASS_CARDS = {
   card: [0.5, 0.35],
   sheet: 0.025, // 25 mm thick
   gap: 0.12, // grid
-  leftWall: { count: 2, from: [-55, 1.6, -4], toward: [1, 0, 0], span: 8.46175 }, // doorway to corner
+  leftWall: { count: 3, fixtureOut: 3.3, from: [-55, 1.6, -4], toward: [1, 0, 0], span: 8.46175 }, // doorway to corner
   cornerGap: 0.8, // 40 cm of bare wall before each square of light
   lineGap: 1, // clear distance between adjacent sheets in metres
   standOff: 0.025, // the gap between the wall and the glass: the standoffs' barrels
