@@ -250,6 +250,7 @@ const CHAR = /* glsl */ `
 uniform vec3 charDeep;
 uniform vec3 charBlack;
 uniform vec3 charSheen;
+uniform vec3 charCut;
 uniform float charBoard;
 uniform vec2 charScale;
 uniform float charBump;
@@ -377,10 +378,51 @@ vec4 charAt(vec2 g) {
   float rough = mix(0.5 + 0.25 * scale - 0.15 * dome * split + 0.1 * grit + 0.15 * ash, 1.0, max(crack, seam));
   return vec4(colour, rough);
 }
+#if CHAR_ARROWS > 0
+uniform vec3 charArrowAt[CHAR_ARROWS]; // centre
+uniform vec3 charArrowOut[CHAR_ARROWS]; // the face's normal
+uniform vec4 charArrowDir[CHAR_ARROWS]; // the way it points; w its length
+// Signed distance (m) to an arrow pointing along +s, l long, centred on the origin.
+float charArrowShape(vec2 q, float l) {
+  float head = 0.17, halfHead = 0.1, halfShaft = 0.032;
+  float tip = l * 0.5, base = tip - head;
+  // The shaft: from the tail to the head's base.
+  vec2 sq = vec2(abs(q.x - (base - tip) * 0.5) - (base + tip) * 0.5, abs(q.y) - halfShaft);
+  float shaft = length(max(sq, 0.0)) + min(max(sq.x, sq.y), 0.0);
+  // The head: a triangle from its base to the tip.
+  vec2 e = normalize(vec2(halfHead, head));
+  float tri = max(base - q.x, dot(vec2(q.x - tip, abs(q.y)), e));
+  return min(shaft, tri);
+}
+#endif
 vec4 charBoardAt() {
   vec3 n = abs(vCharNormal);
   vec2 g = n.y > max(n.x, n.z) ? vChar.zx : vec2(vChar.y, n.x > n.z ? vChar.z : vChar.x);
-  return charAt(g);
+  vec4 c = charAt(g);
+#if CHAR_ARROWS > 0
+  // The arrows cut into the char: a few mm down through it, a dark wall round the edge, and
+  // in the bottom the wood beneath, a burnt brown, smoother, its fibres along the grain.
+  for (int i = 0; i < CHAR_ARROWS; i++) {
+    vec3 d = vChar - charArrowAt[i];
+    float on = step(0.9, dot(vCharNormal, charArrowOut[i])) * step(abs(dot(d, charArrowOut[i])), 0.05); // its face only
+    vec3 along = charArrowDir[i].xyz;
+    vec2 q = vec2(dot(d, along), dot(d, cross(charArrowOut[i], along)));
+    float sd = charArrowShape(q, charArrowDir[i].w);
+    float aa = max(fwidth(sd), 1e-4);
+    float inside = (1.0 - smoothstep(-aa, aa, sd)) * on;
+    float wall = (1.0 - smoothstep(0.0, 0.004 + aa, abs(sd + 0.002))) * on;
+    float fibre = charNoise(vec3(g.y * 25.0, g.x * 700.0, 3.0));
+    fibre = mix(fibre, 0.5, smoothstep(0.3, 1.0, fwidth(g.x * 700.0)));
+    fibre = mix(fibre, charNoise(vec3(g.y * 8.0, g.x * 160.0, 5.0)), 0.5); // and coarser streaks that still show from a step back
+    vec3 wood = charCut * (0.75 + 0.5 * fibre) * (0.85 + 0.3 * charFbm(vec3(g.y * 6.0, g.x * 20.0, 1.0)));
+    wood *= mix(0.45, 1.0, smoothstep(0.0, 0.018, -sd)); // scorched in from the cut's edges
+    c.rgb = mix(c.rgb, wood, inside);
+    c.rgb = mix(c.rgb, charDeep, wall * 0.85);
+    c.a = mix(c.a, 0.8, inside);
+    charHeight = mix(charHeight, -1.2 + fibre * 0.15, smoothstep(0.002, -0.006, sd) * on);
+  }
+#endif
+  return c;
 }
 vec3 charBumped(vec3 surfPos, vec3 n) {
   vec3 dpx = dFdx(surfPos);
@@ -402,6 +444,10 @@ export function charredMaterial({
   scale = new THREE.Vector2(0.07, 0.02), // a scale's size, along the grain and across it
   bump = 0.004,
   lift = 1.45, // all of it brighter, by this (linear)
+  cut = 0x3d2c20, // the wood showing where the char's cut through (the arrows)
+  // Arrows engraved in the boards: { centre, normal, along (the way it points), length }, in
+  // world space. Each is moved to the middle of the board it's on.
+  arrows = [],
 } = {}) {
   const material = new THREE.MeshStandardMaterial({ side, roughness: 1, metalness: 0 });
   material.name = 'ShouSugiBan';
@@ -412,6 +458,17 @@ export function charredMaterial({
     charBoard: { value: board },
     charScale: { value: scale },
     charBump: { value: bump },
+    charCut: { value: linear(cut).multiplyScalar(lift) },
+    charArrowAt: { value: arrows.map((a) => {
+      // The board's across the grain (up the sides, x on top): to the middle of that one.
+      const at = a.centre.clone();
+      const n = a.normal;
+      const k = Math.abs(n.y) > Math.max(Math.abs(n.x), Math.abs(n.z)) ? 'z' : 'y';
+      at[k] = (Math.floor(at[k] / board) + 0.5) * board;
+      return at;
+    }) },
+    charArrowOut: { value: arrows.map((a) => a.normal) },
+    charArrowDir: { value: arrows.map((a) => new THREE.Vector4(a.along.x, a.along.y, a.along.z, a.length)) },
   };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -419,11 +476,11 @@ export function charredMaterial({
       .replace('#include <common>', '#include <common>\nvarying vec3 vChar;\nvarying vec3 vCharNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChar = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCharNormal = normalize(mat3(modelMatrix) * objectNormal);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${CHAR}`)
+      .replace('#include <common>', `#include <common>\n#define CHAR_ARROWS ${arrows.length}\n${CHAR}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 charred = charBoardAt();\ndiffuseColor.rgb *= charred.rgb;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= charred.a;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = charBumped(-vViewPosition, normal);');
   };
-  material.customProgramCacheKey = () => 'shou-sugi-ban';
+  material.customProgramCacheKey = () => `shou-sugi-ban-${arrows.length}`;
   return material;
 }

@@ -150,9 +150,48 @@ const CONCRETE = 'concrete_layers_02';
 const ROOM_CONCRETE_REPEAT = 1;
 // Meshes given charred shou sugi ban boards (src/wood.js).
 const WOOD = ['Dierama', 'DieramaDoors'];
+// The arrow signs on the Dierama (by material): while trying the arrows cut into the char
+// instead, the signs are hidden (not deleted) and their arrows engraved in the boards. Set
+// ENGRAVE_ARROWS false to have the signs back as they were.
+const ARROW_SIGN = 'gettyimages-92216986-2048x2048_(2)';
+const ENGRAVE_ARROWS = true;
 // Frames' finishes: their materials (by name, under the named object) replaced by stained oak
 // (src/wood.js) or grey powder-coated steel (src/steel.js), after the real ones. Each keeps its
 // name, so the covers (WaxCover, see GALLERY) are still found to fade.
+// Where a sign's arrow lies, to engrave it: the sign's centre, the way its face looks out of
+// `block` and the way its arrow points (the picture's arrow points to its left, -u), from its
+// biggest triangle.
+function arrowOfSign(sign, block) {
+  const { position: P, uv: U } = sign.geometry.attributes;
+  const index = sign.geometry.index;
+  const at = (i) => (index ? index.getX(i) : i);
+  const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), n = new THREE.Vector3();
+  let best = 0, normal = null, along = null;
+  for (let t = 0; t < (index ? index.count : P.count); t += 3) {
+    const v = [at(t), at(t + 1), at(t + 2)];
+    v.forEach((k, j) => p[j].fromBufferAttribute(P, k).applyMatrix4(sign.matrixWorld));
+    e1.subVectors(p[1], p[0]);
+    e2.subVectors(p[2], p[0]);
+    n.crossVectors(e1, e2);
+    const area = n.length();
+    if (area <= best) continue;
+    const du1 = U.getX(v[1]) - U.getX(v[0]), dv1 = U.getY(v[1]) - U.getY(v[0]);
+    const du2 = U.getX(v[2]) - U.getX(v[0]), dv2 = U.getY(v[2]) - U.getY(v[0]);
+    const det = du1 * dv2 - du2 * dv1;
+    if (Math.abs(det) < 1e-8) continue;
+    best = area;
+    normal = n.clone().normalize();
+    along = e1.clone().multiplyScalar(dv2).addScaledVector(e2, -dv1).divideScalar(det).negate(); // -u
+  }
+  if (!normal) return null;
+  const box = new THREE.Box3().setFromObject(sign);
+  const centre = box.getCenter(new THREE.Vector3());
+  if (normal.dot(centre.clone().sub(new THREE.Box3().setFromObject(block).getCenter(new THREE.Vector3()))) < 0) normal.negate();
+  along.addScaledVector(normal, -along.dot(normal)).normalize();
+  const width = along.clone().set(Math.abs(along.x), Math.abs(along.y), Math.abs(along.z)).dot(box.getSize(new THREE.Vector3()));
+  return { centre, normal, along, length: width * 0.72 };
+}
 const FINISHES = { oak: oakMaterial, steel: steelMaterial };
 const FRAME_FINISHES = [
   { object: 'WaxFrame', materials: ['Material.011'], finish: 'oak' },
@@ -622,7 +661,18 @@ async function start() {
     });
     const block = room.root.getObjectByName(WOOD[0]);
     if (block) {
-      const wood = charredMaterial({ side: block.material.side });
+      const arrows = [];
+      if (ENGRAVE_ARROWS) {
+        block.updateWorldMatrix(true, true);
+        block.traverse((o) => {
+          if (!o.isMesh || o.material.name !== ARROW_SIGN) return;
+          const arrow = arrowOfSign(o, block);
+          if (!arrow) return;
+          arrows.push(arrow);
+          o.visible = false;
+        });
+      }
+      const wood = charredMaterial({ side: block.material.side, arrows });
       for (const name of WOOD) {
         const o = room.root.getObjectByName(name);
         if (o?.isMesh) o.material = wood;
