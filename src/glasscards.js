@@ -95,9 +95,9 @@ export function addGlassCards(root, config, shadeFrom) {
 
   const [w, h] = card;
   const first = config.first ?? 0;
-  const lineGap = config.span ? (length - columns * w) / (columns + 1) : config.lineGap;
+  const lineGap = config.lineGap;
   // Preserve the original positions of the remaining cards on the long wall.
-  const left = config.span ? lineGap : config.spot.margin + first * (w + lineGap);
+  const left = config.span ? (length - columns * w - (columns - 1) * lineGap) / 2 : config.spot.margin + first * (w + lineGap);
   const lineStart = -length / 2 + left + w / 2;
   const spots = [];
   texts.forEach((_, i) => {
