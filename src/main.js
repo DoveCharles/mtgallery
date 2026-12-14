@@ -21,7 +21,7 @@ import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
 import { charredMaterial, oakMaterial } from './wood.js';
 import { steelMaterial } from './steel.js';
-import { reflectionProbe } from './probe.js';
+import { reflectionProbe, reflectScreen } from './probe.js';
 import { hangPaintings } from './paintings.js';
 import { starsMaterial } from './stars.js';
 import { staticMaterial, addStatic, setStaticTime, addStaticHiss } from './static.js';
@@ -102,6 +102,7 @@ const GALLERY = {
 // (`roughness`), a light steel (`colour`), the room as bright as it looks (`intensity`, making
 // up for `colour`), at `size` px a face so the reflection's sharp. The probe can't see through
 // the entrance, so it sees a flat stand-in there as bright as the sunlit concrete beyond (`door`).
+// Box-projected onto the room's walls (measured), so each face reflects what's really on its side.
 const CUBE_PROBE = { object: 'Cube', intensity: 1.25, colour: 0.8, roughness: 0.04, size: 512, door: [3.5, 3.5, 3.4], every: 0.5 };
 const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
@@ -900,7 +901,7 @@ async function start() {
   for (const d of downlights) bloom.add(d.glows);
   // (Before the warm-up, so the cube's shader with its probe is compiled with the rest.)
   const cubeObject = galleryRoom?.root.getObjectByName(CUBE_PROBE.object);
-  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, size: CUBE_PROBE.size, cover: portals.screens, coverColour: CUBE_PROBE.door });
+  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, size: CUBE_PROBE.size, cover: portals.screens, coverColour: CUBE_PROBE.door, room: galleryRoom.root });
   let probeAge = Infinity;
   const updateCubeProbe = () => {
     setWorld?.(GALLERY.world);
@@ -909,6 +910,9 @@ async function start() {
     probeAge = 0;
   };
   for (const m of cubeProbe?.materials ?? []) Object.assign(m, { roughness: CUBE_PROBE.roughness }).color.setScalar(CUBE_PROBE.colour);
+  // The video wall, live in the cube's face that looks at it (the probe only catches a frame every so often).
+  const galleryVideo = videos.find((v) => v.world === GALLERY.world);
+  if (galleryVideo) for (const m of cubeProbe?.materials ?? []) cubeProbe.screen = reflectScreen(m, galleryVideo.meshes[0], galleryVideo.texture);
   if (cubeProbe) updateCubeProbe();
   await warmUp(portals, ao, bloom, setWorld);
   overlay.classList.add('hidden');

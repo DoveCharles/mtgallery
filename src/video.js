@@ -26,6 +26,7 @@ export function addVideoScreen(level, world) {
   let starting = false;
   return {
     meshes: [plane],
+    texture,
     world,
     // `here`: the player is in this world.
     update(dt, here) {
