@@ -17,7 +17,8 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // screen, and SETTLE s later the curtains part over OPEN_TIME, then the screens start. Try
 // to move (WASD or the joystick) and it all runs backwards: the curtains close and the lights
 // come up as you're walked back out the way you came (your footsteps, kept in a TRAIL since
-// you came through the entrance) and out through the door, where you're let go. The
+// you came through the entrance), through the doorway into the foyer (the lightbulb's room),
+// where you're let go, RELEASE_PAST m behind the back wall. The
 // show only runs while you're in the room. An invisible wall WALL_AT of the way down keeps
 // you back from the screen.
 // The cinema is dark (a shade zone, see shade.js, from its back wall to the screen): what
@@ -30,9 +31,11 @@ const TRIGGER = 0.25; // the show starts
 const WALL_AT = 0.5; // the invisible wall
 const SEAT_AT = 0.42; // where you're walked to (down the middle)
 const SETTLE = 5; // s seated before the curtains part
+const CARDS_AFTER = 4; // s the curtains stay open on the blank screens before the text starts
 const TURN = 2.5; // how quickly the view swings round as you're walked (1/s)
 const TRAIL = 0.5; // m between the footsteps kept for the walk out; within LOOP m of an earlier one, the loop since is cut
 const LOOP = 1;
+const RELEASE_PAST = 8.5; // m: through the back wall's doorways (it's 7 m thick) and 1.5 m into the foyer
 const STALL = 2; // s without getting closer before a walk gives up on where it's heading
 const DIM_TIME = 3; // s
 const OPEN_TIME = 6; // s
@@ -188,15 +191,14 @@ export async function addMovie(level, world, listener, reverb) {
   const templatePieces = panelPieces(template, templatePoints, templateRight).slice(0, INTERVALS.length);
   const templateWidth = Math.abs(templateSize.dot(templateRight));
 
-  // Where you're walked: the seat, and out past the entrance (the far side of its portal).
+  // Where you're walked: the seat.
   const seat = center.clone().addScaledVector(inward, start + SEAT_AT * depth - center.dot(inward));
-  const outside = entrance.clone().addScaledVector(front, 2);
   // Your footsteps since you came in (see TRAIL), and the ones left to retrace on the walk out.
   const trail = [];
   let route = [];
 
   // The show so far.
-  let walk = 'free'; // then 'in', 'seated', 'out' (retracing your steps) and 'through' (the door), and 'free' again
+  let walk = 'free'; // then 'in', 'seated', 'out' (retracing your steps), and 'free' again
   let lastAlong = -Infinity; // how far in you were last frame (to catch crossing TRIGGER)
   let armed = false; // movement let go of since you were taken in hand (so pressing again means leave)
   let seatedFor = 0;
@@ -206,7 +208,8 @@ export async function addMovie(level, world, listener, reverb) {
   let openDir = 0; // the curtains opening (1), closing (-1)
   let dimCue = 0; // s down (0 to DIM_TIME)
   let openCue = 0; // s open (0 to OPEN_TIME)
-  let playing = false; // the screens' text running (the curtains all the way open)
+  let playing = false; // the screens' text running (CARDS_AFTER s after the curtains are all the way open)
+  let openFor = 0; // s the curtains have been all the way open
   let house = 1; // the house lights (1 up, 0 down)
   let opened = 0; // the curtains (0 shut, 1 open)
   let zone = null; // the shade zone's index
@@ -553,6 +556,11 @@ export async function addMovie(level, world, listener, reverb) {
     draw(panel.canvas, panel.order.pop());
     panel.texture.needsUpdate = true;
   };
+  const blank = (panel) => {
+    panel.canvas.getContext('2d').clearRect(0, 0, panel.canvas.width, panel.canvas.height);
+    panel.texture.needsUpdate = true;
+    panel.timer = 0;
+  };
   const tick = (panel) => {
     if (!panel.sound || listener.context.state !== 'running') return;
     const source = listener.context.createBufferSource();
@@ -649,7 +657,8 @@ export async function addMovie(level, world, listener, reverb) {
   // Back as it was, for next time (once you've gone).
   const reset = () => {
     for (const sound of sounds) sound.stop();
-    [dimDir, openDir, dimCue, openCue, playing] = [0, 0, 0, 0, false];
+    if (playing) for (const p of built.panels) blank(p);
+    [dimDir, openDir, dimCue, openCue, playing, openFor] = [0, 0, 0, 0, false, 0];
     built.setHouse((house = 1));
     built.setOpen((opened = 0));
   };
@@ -678,7 +687,7 @@ export async function addMovie(level, world, listener, reverb) {
     // `here`: the player is in this world; `player` for how far in they are.
     update(dt, here, player) {
       if (!here) {
-        // Walked out through the door (or gone some other way).
+        // Gone (some other way than walked out).
         if (walk !== 'free') release(player);
         trail.length = 0;
         if (dimDir || openDir || house < 1) reset();
@@ -713,18 +722,17 @@ export async function addMovie(level, world, listener, reverb) {
           openDir = 1;
           if (opened === 0) curtainSounds();
         }
-      } else if (walk === 'out' || walk === 'through') {
-        // Back along your footsteps (no slowing between them), then out through the entrance;
-        // let go on the other side (above), or wherever something stops it.
+      } else if (walk === 'out') {
+        // Back along your footsteps (no slowing between them) until you're in the foyer, or
+        // they run out.
         if (player.steer) look(player, player.steer, 0, dt);
-        const target = walk === 'out' ? route[route.length - 1] : outside;
-        if (!target) heading('through');
-        else if (goTo(player, target, dt, walk === 'out' ? 0.3 : 0.1)) {
+        const target = route[route.length - 1];
+        if (!target || player.position.dot(inward) < start - RELEASE_PAST) release(player);
+        else if (goTo(player, target, dt, 0.3)) {
           // (Past a footstep, or stuck short of it: on to the next.)
-          if (walk === 'through') release(player);
-          else if (route.pop() && route.length) [best, stalled] = [Infinity, 0];
-          else heading('through');
-        } else if (walk === 'out' && route.length > 1) player.steer.normalize();
+          route.pop();
+          [best, stalled] = [Infinity, 0];
+        } else if (route.length > 1) player.steer.normalize();
       }
 
       if (dimDir) {
@@ -735,11 +743,16 @@ export async function addMovie(level, world, listener, reverb) {
         openCue = THREE.MathUtils.clamp(openCue + openDir * dt, 0, OPEN_TIME);
         built.setOpen((opened = THREE.MathUtils.smoothstep(openCue, 0, OPEN_TIME)));
       }
-      if (opened === 1 && !playing) {
+      openFor = opened === 1 ? openFor + dt : 0;
+      if (openFor >= CARDS_AFTER && !playing) {
         playing = true;
         for (const p of built.panels) show(p);
       }
-      if (opened < 1) playing = false;
+      if (opened < 1 && playing) {
+        // Blank again, for the pause next time they open.
+        playing = false;
+        for (const p of built.panels) blank(p);
+      }
       if (!playing) return;
       for (const p of built.panels) {
         p.timer += dt;
