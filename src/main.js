@@ -186,7 +186,7 @@ const GLASS_CARDS = {
   card: [0.5, 0.35],
   sheet: 0.025, // 25 mm thick
   gap: 0.12, // grid
-  leftWall: { count: 2, from: [-30, 1.6, -4], toward: [1, 0, 0], span: 6.7694 }, // doorway to corner
+  leftWall: { count: 2, from: [-55, 1.6, -4], toward: [1, 0, 0], span: 8.46175 }, // doorway to corner
   cornerGap: 0.8, // 40 cm of bare wall before each square of light
   lineGap: 1, // clear distance between adjacent sheets in metres
   standOff: 0.025, // the gap between the wall and the glass: the standoffs' barrels
@@ -204,7 +204,7 @@ const GLASS_CARDS = {
   edgeGlow: 0.015,
   clear: { transmission: 1, roughness: 0.03 },
   frost: { transmission: 0.035, roughness: 0.85 },
-  spot: { margin: 0.4, out: 3, intensity: 60, lights: 3 },
+  spot: { margin: 0.4, out: 3, intensity: 60, lights: 2 },
   // Each card's shadow on the wall, from its spotlight (see castShadows in glasscards.js): what
   // the clear glass, its frosted letters, its edges and the standoffs let through.
   shadow: { glass: 0.92, text: 0.72, edge: 0.78, steel: 0.62, density: 900, blur: 1.5, pad: 0.12, lift: 0.002 },
