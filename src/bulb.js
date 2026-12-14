@@ -88,6 +88,84 @@ function glassMaterial(old, envMap) {
   return m;
 }
 
+// The MT logo (public/favicon.svg's path), engraved in outline on the cap's contact: the
+// round button at the very bottom (the cap's mesh, local -Y, radius ~0.42 around the axis).
+const LOGO_PATH = 'M303 266H1149V1177H979V645L810 1022V1171H642V1022L472 645V1177H303Z M534 409H642V645Z M810 409H917L810 645Z';
+const LOGO_VIEW = [226, 222, 1000]; // the favicon's viewBox: x, y, size
+const ENGRAVE = {
+  size: 0.48, // local units the viewBox spans on the contact (the logo is ~0.44 tall)
+  below: -3.3, // local y under which the cap faces down (the contact's face)
+  stroke: 30, // the groove's width, in viewBox units
+  depth: -0.02, // bumpScale (negative: sunk into the metal)
+  shade: 0.38, // how dark the groove's floor is
+  turn: Math.PI, // radians round the bulb's axis (upright as it lies)
+  flip: false, // mirror, so it reads the right way round from below
+};
+
+function logoCanvas(draw) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 1024;
+  const ctx = c.getContext('2d');
+  const k = c.width / LOGO_VIEW[2];
+  draw(ctx, () => {
+    ctx.save();
+    ctx.scale(k, k);
+    ctx.translate(-LOGO_VIEW[0], -LOGO_VIEW[1]);
+    ctx.lineJoin = 'miter';
+    ctx.lineWidth = ENGRAVE.stroke;
+    ctx.stroke(new Path2D(LOGO_PATH));
+    ctx.restore();
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 8;
+  return t;
+}
+
+function engraveContact(bulb) {
+  let cap = null;
+  bulb.traverse((o) => o.isMesh && o.material.name === 'Material.010' && (cap = o));
+  if (!cap?.geometry.attributes.normal) return;
+  // Height: white metal, the outline sunk (softened a little, so its walls bevel).
+  const bump = logoCanvas((ctx, stroke) => {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 1024, 1024);
+    ctx.filter = 'blur(3px)';
+    ctx.strokeStyle = '#000';
+    stroke();
+  });
+  // Colour: the groove's floor darker (it catches less of the room).
+  const shade = Math.round(ENGRAVE.shade * 255);
+  const color = logoCanvas((ctx, stroke) => {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, 1024, 1024);
+    ctx.filter = 'blur(1.5px)';
+    ctx.strokeStyle = `rgb(${shade},${shade},${shade})`;
+    stroke();
+  });
+  color.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [bump, color]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+
+  // UVs projected straight down the axis onto the contact; everywhere else off the logo.
+  const geo = cap.geometry.clone();
+  const pos = geo.attributes.position;
+  const nrm = geo.attributes.normal;
+  const uv = new Float32Array(pos.count * 2);
+  const cos = Math.cos(ENGRAVE.turn);
+  const sin = Math.sin(ENGRAVE.turn);
+  for (let i = 0; i < pos.count; i++) {
+    const down = pos.getY(i) < ENGRAVE.below && nrm.getY(i) < 0;
+    let x = pos.getX(i) * cos - pos.getZ(i) * sin;
+    const z = pos.getX(i) * sin + pos.getZ(i) * cos;
+    if (ENGRAVE.flip) x = -x;
+    uv[i * 2] = down ? 0.5 + x / ENGRAVE.size : 0;
+    uv[i * 2 + 1] = down ? 0.5 - z / ENGRAVE.size : 0;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  cap.geometry = geo;
+  Object.assign(cap.material, { map: color, bumpMap: bump, bumpScale: ENGRAVE.depth });
+  cap.material.needsUpdate = true;
+}
+
 // `reverb`: the Reverb (reverb.js) its buzz and clinks feed.
 export async function addFlickeringBulb(level, listener, world, envMap, { dark = 1, reverb = null } = {}) {
   const bulb = level.root.getObjectByName('Lightbulb');
@@ -122,6 +200,8 @@ export async function addFlickeringBulb(level, listener, world, envMap, { dark =
       caps.push(o.material);
     }
   });
+
+  engraveContact(bulb);
 
   level.root.updateMatrixWorld(true);
   const center = new THREE.Box3().setFromObject(filament).getCenter(new THREE.Vector3());
