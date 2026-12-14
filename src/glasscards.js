@@ -105,7 +105,8 @@ export function addGlassCards(root, config, shadeFrom) {
     group.add(mesh);
   });
   // Each card's standoffs: a stainless barrel in each corner from the wall to the glass's back,
-  // and a cap screwed into it through the glass on the front.
+  // and a cap screwed into it through the glass on the front, the thread between them (through
+  // the hole in the glass) thinner than either.
   const so = standoffs;
   const steel = shaded(new THREE.MeshStandardMaterial({ color: so.colour, metalness: so.metalness, roughness: so.roughness, emissive: so.colour, emissiveIntensity: so.sheen ?? 0 }));
   const turn = new THREE.Matrix4().makeRotationX(Math.PI / 2); // cylinders run along y: to z
@@ -114,6 +115,9 @@ export function addGlassCards(root, config, shadeFrom) {
   const capGeometry = new THREE.CylinderGeometry(so.radius - capBevel, so.radius, capH, 24).applyMatrix4(turn);
   const barrels = new THREE.InstancedMesh(barrelGeometry, steel, spots.length * 4);
   const caps = new THREE.InstancedMesh(capGeometry, steel, spots.length * 4);
+  const threadGeometry = threadRod(so.thread, sheet + 0.002).applyMatrix4(turn); // into both a little
+  const threads = new THREE.InstancedMesh(threadGeometry, steel, spots.length * 4);
+  threads.name = 'StandoffThreads';
   barrels.name = 'StandoffBarrels';
   caps.name = 'StandoffCaps';
   const at = new THREE.Matrix4();
@@ -123,10 +127,11 @@ export function addGlassCards(root, config, shadeFrom) {
       const y = p.y + sy * (h / 2 - so.inset);
       barrels.setMatrixAt(i * 4 + j, at.makeTranslation(x, y, -(sheet + standOff) / 2));
       caps.setMatrixAt(i * 4 + j, at.makeTranslation(x, y, (sheet + capH) / 2));
+      threads.setMatrixAt(i * 4 + j, at.makeTranslation(x, y, 0));
     });
   });
-  for (const m of [barrels, caps]) m.receiveShadow = true;
-  group.add(barrels, caps);
+  for (const m of [barrels, caps, threads]) m.receiveShadow = true;
+  group.add(barrels, caps, threads);
   root.parent.add(group);
   group.updateMatrixWorld(true);
 
@@ -135,7 +140,7 @@ export function addGlassCards(root, config, shadeFrom) {
   const rect = (cx, cy, hw, hh) => [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => group.localToWorld(new THREE.Vector3(cx + x, cy + y, z)));
   const wallRect = (margin) => rect(0, 0, (columns * w + (columns - 1) * gap) / 2 + margin, (rows * h + (rows - 1) * gap) / 2 + margin);
   const cardRects = (margin) => spots.map((p) => rect(p.x, p.y, w / 2 + margin, h / 2 + margin));
-  const meshes = group.children.filter((o) => o !== barrels && o !== caps);
+  const meshes = group.children.filter((o) => o !== barrels && o !== caps && o !== threads);
 
   // Each card's shadow on the wall, from its light (`lights[i]`, world): drawn, not a shadow map
   // (that would take the clear glass for solid, and at a spot this wide be a blur). The light
@@ -178,7 +183,7 @@ export function addGlassCards(root, config, shadeFrom) {
       ctx.fillStyle = grey(glassShade);
       ctx.fill();
       ctx.strokeStyle = grey(edgeShade);
-      ctx.lineWidth = Math.max(1.5, sheet * density);
+      ctx.lineWidth = Math.min(4, Math.max(1.5, sheet * density));
       ctx.stroke();
       // The letters: the card's texture cell scaled about the light onto the wall.
       const middle = at(onWall(p.x, p.y, sheet / 2));
@@ -223,6 +228,15 @@ export function addGlassCards(root, config, shadeFrom) {
     return decals;
   };
   return { group, meshes, materials: [front, back, cut, steel], wallRect, cardRects, normal, castShadows };
+}
+
+// A threaded rod `length` long (along y), [radius, pitch] `thread`: its ridges a ring of
+// vertices every half pitch, alternately at the radius and the root (85% of it).
+function threadRod([radius, pitch], length) {
+  const points = [];
+  const steps = Math.max(2, Math.round((2 * length) / pitch));
+  for (let k = 0; k <= steps; k++) points.push(new THREE.Vector2(k % 2 ? radius : radius * 0.85, -length / 2 + (k * length) / steps));
+  return new THREE.LatheGeometry(points, 16);
 }
 
 // The cards' frosting: each card's text in its cell, centred, all at one size (the largest at
