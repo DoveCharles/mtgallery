@@ -488,6 +488,11 @@ export function charredMaterial({
   scale = new THREE.Vector2(0.07, 0.02), // a scale's size, along the grain and across it
   bump = 0.004,
   lift = 1.45, // all of it brighter, by this (linear)
+  palette = {
+    deep: linear(deep).multiplyScalar(lift),
+    base: linear(black).multiplyScalar(lift),
+    sheen: linear(sheen).multiplyScalar(lift),
+  },
   // Arrows engraved in the boards: { centre, normal, along (the way it points), length }, in
   // world space. Each is moved to the middle of the board it's on.
   arrows = [],
@@ -495,9 +500,9 @@ export function charredMaterial({
   const material = new THREE.MeshStandardMaterial({ side, roughness: 1, metalness: 0 });
   material.name = 'ShouSugiBan';
   const uniforms = {
-    charDeep: { value: linear(deep).multiplyScalar(lift) },
-    charBlack: { value: linear(black).multiplyScalar(lift) },
-    charSheen: { value: linear(sheen).multiplyScalar(lift) },
+    charDeep: { value: palette.deep },
+    charBlack: { value: palette.base },
+    charSheen: { value: palette.sheen },
     charBoard: { value: board },
     charScale: { value: scale },
     charBump: { value: bump },

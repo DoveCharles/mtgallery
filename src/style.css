@@ -88,7 +88,7 @@ canvas {
   pointer-events: none;
 }
 
-:is(#diorama-height, #card-spacing) {
+:is(#diorama-height, #card-spacing, #frame-colour) {
   position: fixed;
   top: 16px;
   right: 16px;
@@ -108,3 +108,22 @@ canvas {
   accent-color: #edcf97;
   cursor: pointer;
 }
+
+#frame-colour :is(div, label) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+#frame-colour input[type=text] {
+  background: transparent;
+  border: none;
+  color: inherit;
+  font: 15px monospace;
+  user-select: text;
+  -webkit-user-select: text;
+}
+#frame-colour input[type=range] { margin-left: auto; accent-color: #edcf97; }
+#frame-colour output { width: 3ch; text-align: right; }
+#frame-colour button { cursor: pointer; padding: 4px 8px; }

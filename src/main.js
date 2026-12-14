@@ -290,9 +290,20 @@ function arrowOfSign(sign, block) {
   const width = along.clone().set(Math.abs(along.x), Math.abs(along.y), Math.abs(along.z)).dot(box.getSize(new THREE.Vector3()));
   return { centre, normal, along, length: width * 0.72 };
 }
+// Shared shader colours also reach the covers cloned for each row's fade.
+const framePalette = { deep: new THREE.Color(), base: new THREE.Color(), sheen: new THREE.Color() };
+function setFrameColour(hex) {
+  const { deep, base, sheen } = framePalette;
+  base.set(hex);
+  deep.copy(base).multiplyScalar(0.12);
+  sheen.copy(base).multiplyScalar(2.8);
+}
+const frameDefault = '#59331e';
+setFrameColour(frameDefault);
+
 const FINISHES = {
   brownYakisugi: ({ side }) => charredMaterial({
-    side, continuous: true, deep: 0x2c160d, black: 0x804827, sheen: 0xc58a55,
+    side, continuous: true, palette: framePalette,
   }),
   steel: steelMaterial,
 };
@@ -588,6 +599,55 @@ function blackWall(screen, ceiling) {
   box.min[axis] = plane - 0.2;
   box.max[axis] = plane + 0.2;
   addVoid(box, facing);
+}
+
+function debugFrameColour() {
+  const panel = document.createElement('section');
+  panel.id = 'frame-colour';
+  panel.hidden = true;
+  panel.innerHTML = `
+    <strong>Wax frames &amp; covers</strong>
+    <div><input type="color" aria-label="Wood colour">
+      <input type="text" readonly aria-label="Hex code" size="7">
+      <button>Copy hex</button></div>
+    ${['Red', 'Green', 'Blue'].map(name => `
+      <label>${name}<input type="range" min="0" max="255"><output></output></label>`).join('')}
+    <div><button>Reset</button><small>P to close</small></div>`;
+  document.body.append(panel);
+  const picker = panel.querySelector('[type=color]');
+  const hex = panel.querySelector('[readonly]');
+  const sliders = [...panel.querySelectorAll('[type=range]')];
+  const [copy, reset] = panel.querySelectorAll('button');
+  function update(value) {
+    setFrameColour(value);
+    picker.value = value;
+    hex.value = value.toUpperCase();
+    copy.textContent = 'Copy hex';
+    sliders.forEach((slider, i) => {
+      slider.value = parseInt(value.slice(1 + i * 2, 3 + i * 2), 16);
+      slider.nextElementSibling.value = slider.value;
+    });
+  }
+  picker.oninput = () => update(picker.value);
+  for (const slider of sliders) {
+    slider.oninput = () => update('#' + sliders.map(s => s.valueAsNumber.toString(16).padStart(2, '0')).join(''));
+  }
+  reset.onclick = () => update(frameDefault);
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(hex.value);
+      copy.textContent = 'Copied';
+    } catch {
+      hex.select();
+      copy.textContent = '⌘/Ctrl+C';
+    }
+  };
+  update(frameDefault);
+  addEventListener('keydown', e => {
+    if (e.code !== 'KeyP' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden && document.pointerLockElement) document.exitPointerLock();
+  });
 }
 
 function debugCardSpacing(row, count, apply) {
@@ -1273,6 +1333,7 @@ async function start() {
     }
   }
   const box = worldRoots[BULB_ROOM.world]?.getObjectByName(BULB_ROOM.spot.object);
+  debugFrameColour();
   if (DEBUG_DIORAMA_HEIGHT && box) debugDioramaHeight(box, [level, ...rooms], player, portals);
   const doorPortals = keypads?.doors.map((_, i) => portals.byId.get(`door${i}`)) ?? [];
 
