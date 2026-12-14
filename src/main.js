@@ -187,6 +187,7 @@ const GLASS_CARDS = {
   sheet: 0.025, // 25 mm thick
   gap: 0.12, // grid
   leftWall: { count: 2, from: [-30, 1.6, -4], toward: [1, 0, 0], span: 6.7694 }, // doorway to corner
+  cornerGap: 0.8, // 40 cm of bare wall before each square of light
   lineGap: 1, // clear distance between adjacent sheets in metres
   standOff: 0.025, // the gap between the wall and the glass: the standoffs' barrels
   // Brushed stainless standoffs, one `inset` m in from each corner of each card (to its middle):

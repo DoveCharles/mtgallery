@@ -96,8 +96,10 @@ export function addGlassCards(root, config, shadeFrom) {
   const [w, h] = card;
   const first = config.first ?? 0;
   const lineGap = config.lineGap;
-  // Preserve the original positions of the remaining cards on the long wall.
-  const left = config.span ? (length - columns * w - (columns - 1) * lineGap) / 2 : config.spot.margin + first * (w + lineGap);
+  // The shared corner is on the right of the short wall and the left of the long wall.
+  const left = config.span
+    ? length - config.cornerGap - columns * w - (columns - 1) * lineGap
+    : config.cornerGap;
   const lineStart = -length / 2 + left + w / 2;
   const spots = [];
   texts.forEach((_, i) => {
