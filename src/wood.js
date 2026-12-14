@@ -299,39 +299,82 @@ vec4 charCells(vec2 p, float seed) {
     }
   return vec4(sqrt(d1), sqrt(d2), id);
 }
-// Colour (linear) and roughness at g: x across the grain, y along it (m).
-vec4 charAt(vec2 g) {
-  float board = floor(g.x / charBoard);
-  float bh = charHash(vec3(board, 4.1, 1.9));
-  float across = fract(g.x / charBoard);
-  float edge = min(across, 1.0 - across) * charBoard; // to the nearest seam
-  float seam = 1.0 - smoothstep(0.003, 0.003 + max(0.003, fwidth(edge) * 1.5), edge); // a gap ~1 cm across
-  float lip = smoothstep(0.04, 0.0, across); // each board's lower edge in the shadow of the one above (~1.5 cm)
-  // The scales: cells stretched along the grain, wavering, a little bigger on some boards.
-  vec2 c = vec2(g.y / charScale.x, g.x / charScale.y) * (0.85 + 0.3 * bh);
-  c += (vec2(charFbm(vec3(c * 0.35, bh * 9.0)), charFbm(vec3(c * 0.35 + 5.2, bh * 9.0))) - 0.5) * vec2(0.9, 0.5);
-  vec4 cell = charCells(c, bh * 31.0);
+// The char's scales: cells stretched along the grain at c (in scales), split here and there
+// by cracks. (crack, dome, the scale's own hash, how split it is here.)
+vec4 charScales(vec2 c, float seed, float splitLo) {
+  c += (vec2(charFbm(vec3(c * 0.35, seed * 9.0)), charFbm(vec3(c * 0.35 + 5.2, seed * 9.0))) - 0.5) * vec2(0.9, 0.5);
+  vec4 cell = charCells(c, seed * 31.0);
   float gap = cell.y - cell.x; // 0 on a crack
   float aa = fwidth(gap);
   // Not every edge has split: the cracks come and go along their length and vary in width,
   // so they read as a crazed, broken surface rather than a net of cells.
-  float split = smoothstep(0.35, 0.65, charFbm(vec3(c * vec2(0.6, 1.2), bh * 17.0)));
+  float split = smoothstep(splitLo, splitLo + 0.3, charFbm(vec3(c * vec2(0.6, 1.2), seed * 17.0)));
   float crackWidth = (0.02 + 0.08 * charNoise(vec3(c * 0.8, 2.0))) * split;
   float crack = (1.0 - smoothstep(crackWidth, crackWidth + max(0.04, aa * 1.5), gap)) * split;
   crack *= 1.0 - smoothstep(0.3, 0.9, aa); // too fine to see: gone
   float dome = 1.0 - smoothstep(0.0, 0.8, cell.x);
-  float scale = charHash(vec3(cell.zw, bh * 5.0));
+  return vec4(crack, dome, charHash(vec3(cell.zw, seed * 5.0)), split);
+}
+// Colour (linear) and roughness at g: x across the grain, y along it (m).
+vec4 charAt(vec2 g) {
+  float board = floor(g.x / charBoard);
+  float bh = charHash(vec3(board, 4.1, 1.9));
+  // Every board burnt its own way (as in the photo): fine tight scales on one, big blocky ones
+  // on the next, longer or squarer, more or less cracked, greyer or blacker.
+  float freq = mix(0.6, 1.8, charHash(vec3(board, 8.3, 2.6)));
+  float stretch = mix(0.65, 1.6, charHash(vec3(board, 1.7, 6.4)));
+  float splitLo = mix(0.2, 0.52, charHash(vec3(board, 5.9, 3.3)));
+  float gritty = charHash(vec3(board, 3.4, 7.2));
+  float tone = charHash(vec3(board, 6.6, 0.8));
+  float across = fract(g.x / charBoard);
+  float edge = min(across, 1.0 - across) * charBoard; // to the nearest seam
+  float seam = 1.0 - smoothstep(0.003, 0.003 + max(0.003, fwidth(edge) * 1.5), edge); // a gap ~1 cm across
+  float lip = smoothstep(0.04, 0.0, across); // each board's lower edge in the shadow of the one above (~1.5 cm)
+  // The figure: here and there the growth rings show, as the arches of a flat-sawn board
+  // (a cathedral) or round a knot, and the char follows them, cracking along the rings.
+  float seg = floor(g.y / 1.2);
+  float kind = charHash(vec3(board, seg, 1.3));
+  float fx = charHash(vec3(board, seg, 3.7));
+  float u = (across - mix(0.3, 0.7, fx)) * charBoard;
+  float v = (g.y - (seg + mix(0.35, 0.65, charHash(vec3(board, seg, 6.1)))) * 1.2) * (charHash(vec3(board, seg, 8.8)) > 0.5 ? 1.0 : -1.0);
+  float rr, figure;
+  if (kind > 0.75) { // a knot
+    rr = length(vec2(u, v / 2.2));
+    figure = 1.0 - smoothstep(0.09, 0.15, rr);
+  } else { // a cathedral; on the plainer boards none
+    rr = length(vec2(u, max(v, 0.0) / mix(4.0, 7.0, fx)));
+    figure = (1.0 - smoothstep(0.12, 0.17, rr)) * (1.0 - smoothstep(0.25, 0.5, -v)) * step(0.35, kind);
+  }
+  rr += (charFbm(vec3(u * 25.0, v * 8.0, bh * 4.0)) - 0.5) * 0.012;
+  float knot = kind > 0.75 ? 1.0 - smoothstep(0.015, 0.025, rr) : 0.0;
+  float ring = rr / 0.011;
+  float ringLine = 1.0 - smoothstep(0.0, max(0.12, fwidth(ring) * 1.5), min(fract(ring), 1.0 - fract(ring)));
+  ringLine *= smoothstep(0.35, 0.6, charNoise(vec3(u * 40.0, v * 15.0, floor(ring)))) * figure;
+  ringLine *= 1.0 - smoothstep(0.3, 0.8, fwidth(ring));
+  // The scales, their rows bent round the rings inside the figure; in patches a finer second
+  // crop of them, so a board's scales aren't all one size either.
+  float a = g.x + ((u < 0.0 ? -rr : rr) - u) * figure * 0.85; // off the figure (and below an arch) rr is |u|: no bend
+  vec2 c = vec2(g.y / (charScale.x * stretch), a / charScale.y) * freq;
+  vec4 s1 = charScales(c, bh, splitLo);
+  vec4 s2 = charScales(c * vec2(1.6, 1.9) + 3.1, bh + 0.37, splitLo - 0.08);
+  float fine = smoothstep(0.42, 0.62, charFbm(vec3(g.y * 1.2, g.x * 5.0, bh * 21.0)));
+  vec4 s = mix(s1, s2, fine);
+  float crack = max(s.x, ringLine * 0.9);
+  float dome = s.y;
+  float scale = s.z;
+  float split = s.w;
   // Fine fibre along the grain on the scales' faces, and the char's own powdery grit.
   float fibre = charNoise(vec3(g.y * 30.0, g.x * 900.0, bh * 11.0));
   fibre *= 1.0 - smoothstep(0.3, 1.0, fwidth(g.x * 900.0));
   float grit = charNoise(vec3(g * 400.0, bh * 13.0));
   grit = mix(grit, 0.5, smoothstep(0.3, 1.0, fwidth(g.x * 400.0)));
-  charHeight = dome * 0.35 * split + fibre * 0.15 + grit * 0.1 - crack - seam * 1.4 + across * 0.1;
+  float ash = smoothstep(0.45, 0.8, charFbm(vec3(g.y * 3.0, g.x * 8.0, bh * 6.0))) * gritty; // greyer, mottled patches
+  charHeight = dome * 0.35 * split + fibre * 0.15 + grit * 0.1 - crack - seam * 1.4 + across * 0.1 - knot * 0.3;
   // Almost all charcoal: only a faint lift on some scales' crowns and a little grit.
-  vec3 colour = mix(charBlack, charSheen, scale * dome * split * 0.5 + grit * 0.15);
-  colour = mix(colour, charDeep, max(crack, seam));
-  colour *= (0.85 + 0.3 * charFbm(vec3(g.x * 1.5, g.y * 0.5, bh * 3.0))) * (1.0 - 0.3 * lip);
-  float rough = mix(0.5 + 0.25 * scale - 0.15 * dome * split + 0.1 * grit, 1.0, max(crack, seam));
+  vec3 colour = mix(charBlack, charSheen, scale * dome * split * mix(0.3, 0.65, tone) + grit * (0.1 + 0.25 * ash));
+  colour = mix(colour, charDeep, max(max(crack, seam), knot * 0.8));
+  colour *= (0.85 + 0.3 * charFbm(vec3(g.x * 1.5, g.y * 0.5, bh * 3.0))) * (1.0 - 0.3 * lip) * (0.85 + 0.3 * tone);
+  float rough = mix(0.5 + 0.25 * scale - 0.15 * dome * split + 0.1 * grit + 0.15 * ash, 1.0, max(crack, seam));
   return vec4(colour, rough);
 }
 vec4 charBoardAt() {
