@@ -46,6 +46,17 @@ const GLOW_COLOR = 0xdfe8ff;
 // wide, fading over `depth` m out from the screen.
 const THROUGH = { max: 4, strength: 0.6, soft: 0.35, depth: 0.8, idle: 0.35 }; // idle: of GLOW, while they're shut
 const TICK = { volume: 0.12, ref: 30 }; // the ticks, heard from the screens (m: they're far off)
+// The curtains' sounds as they part, both cut to OPEN_TIME (from the user's recordings): the
+// motor (its start and wind-down, the clicks cut, crossfaded in the middle), heard from the
+// middle of the rail, and the cloth drawing (slowed, so lower), heard from each curtain's
+// leading edge as it moves, the right one `offset` s further into the clip so the pair
+// don't comb. Both also feed the cinema's REVERB.
+const CURTAIN_SOUND = {
+  motor: { file: 'curtain-motor.m4a', volume: 0.5, ref: 20 },
+  draw: { file: 'curtain-draw.m4a', volume: 0.4, ref: 20, offset: 0.15 },
+};
+// A made-up impulse for the cinema (see roomImpulse): big, soft walls, a dark tail.
+const REVERB = { rt60: 2.4, preDelay: 0.035, wet: 0.5, dark: 0.85 };
 // The screens' bloom (see bloom.js) comes off a copy of them in this colour, seen only by the
 // bloom: they're so big and bright their bloom would fog the whole room.
 const HALO = 0x5a6070; // (just over the bloom's threshold: any dimmer and it doesn't bloom at all)
@@ -83,6 +94,20 @@ export async function addMovie(level, world, listener) {
   if (curtain?.isMesh) curtain.material = velvet(curtain.material, THREE.DoubleSide);
   const sentences = await loadSentences();
   const tickBuffer = await loadTick();
+  const loader = new THREE.AudioLoader();
+  const [motorBuffer, drawBuffer] = listener
+    ? await Promise.all([CURTAIN_SOUND.motor, CURTAIN_SOUND.draw].map((c) => loader.loadAsync(`/audio/${c.file}`).catch(() => null)))
+    : [];
+  // The room: everything the curtains make feeds this as well.
+  let reverb = null;
+  if (listener) {
+    const ctx = listener.context;
+    reverb = ctx.createConvolver();
+    reverb.buffer = roomImpulse(ctx);
+    const wet = ctx.createGain();
+    wet.gain.value = REVERB.wet;
+    reverb.connect(wet).connect(listener.getInput());
+  }
   RectAreaLightUniformsLib.init();
 
   // Axes as in screens.js: `front` out of the screen (its thin horizontal axis, towards the
@@ -419,6 +444,10 @@ export async function addMovie(level, world, listener) {
     // each reaches OVERLAP past the middle (the right one a little in front of the left);
     // open, they gather back to the .blend curtain's width, the same cloth in deeper folds.
     let drape = () => {};
+    // Where the curtains' sounds come from: the middle of the rail, and each one's leading edge.
+    const rail = new THREE.Object3D();
+    const edges = [new THREE.Object3D(), new THREE.Object3D()];
+    group.add(rail, ...edges);
     if (curtain) {
       const cb = new THREE.Box3().setFromObject(curtain);
       const mid = center.dot(right);
@@ -442,6 +471,7 @@ export async function addMovie(level, world, listener) {
         }),
       );
       for (const d of drapes) group.add(d.mesh);
+      rail.position.copy(center).addScaledVector(front, plane - center.dot(front)).setY(cb.max.y);
       curtain.visible = false;
       const t = curtain.material.userData.through;
       if (t) {
@@ -457,12 +487,23 @@ export async function addMovie(level, world, listener) {
           screens.forEach((l, i) => t.glow.value[i].copy(l.color).multiplyScalar((l.visible ? Math.max(l.intensity, GLOW * THROUGH.idle) : 0) * THROUGH.strength));
       }
       drape = (open) => {
-        for (const d of drapes) d.set(THREE.MathUtils.lerp(closedWidth, openWidth, open));
+        const w = THREE.MathUtils.lerp(closedWidth, openWidth, open);
+        for (const d of drapes) d.set(w);
+        // Each edge: in from its curtain's outer edge, half way up.
+        [-1, 1].forEach((side, k) =>
+          edges[k].position
+            .copy(center)
+            .addScaledVector(right, side * (outer - w))
+            .addScaledVector(front, plane - center.dot(front))
+            .setY((hem + cb.max.y) / 2),
+        );
       };
     }
 
     return {
       group,
+      rail,
+      edges,
       panels,
       lights,
       glows,
@@ -503,6 +544,26 @@ export async function addMovie(level, world, listener) {
     source.start();
   };
 
+  // The curtains' sounds, from where they are in the room, one play through as they open.
+  const curtainSounds = () => {
+    if (!listener || listener.context.state !== 'running') return;
+    const play = (buffer, at, { volume, ref }, offset = 0) => {
+      if (!buffer) return;
+      const sound = new THREE.PositionalAudio(listener).setBuffer(buffer).setRefDistance(ref).setVolume(volume);
+      sound.offset = offset;
+      sound.getOutput().connect(reverb);
+      sound.onEnded = () => {
+        sound.isPlaying = false;
+        sound.removeFromParent();
+        sound.disconnect();
+      };
+      at.add(sound);
+      sound.play();
+    };
+    play(motorBuffer, built.rail, CURTAIN_SOUND.motor);
+    built.edges.forEach((e, k) => play(drawBuffer, e, CURTAIN_SOUND.draw, k * CURTAIN_SOUND.draw.offset));
+  };
+
   const rebuild = () => {
     if (built) dispose(built);
     built = build();
@@ -536,7 +597,10 @@ export async function addMovie(level, world, listener) {
       if (state === 'dimming') {
         cue = Math.min(cue + dt, DIM_TIME);
         built.setHouse((house = 1 - THREE.MathUtils.smoothstep(cue, 0, DIM_TIME)));
-        if (cue === DIM_TIME) [state, cue] = ['opening', 0];
+        if (cue === DIM_TIME) {
+          [state, cue] = ['opening', 0];
+          curtainSounds();
+        }
         return;
       }
       if (state === 'opening') {
@@ -558,6 +622,36 @@ export async function addMovie(level, world, listener) {
       }
     },
   };
+}
+
+// A made-up impulse response for the cinema: a big room with soft walls (seats, carpet,
+// velvet), so after a short pre-delay a few early reflections, then a dense tail dying away
+// over REVERB.rt60 s and darkening fast (the soft surfaces take the highs). Each channel gets
+// its own noise so it's wide.
+function roomImpulse(ctx) {
+  const { rt60, preDelay, dark } = REVERB;
+  const rate = ctx.sampleRate;
+  const length = Math.ceil(rate * rt60 * 1.1);
+  const buffer = ctx.createBuffer(2, length, rate);
+  const decay = Math.log(1000) / rt60;
+  const start = Math.round(rate * preDelay);
+  for (let c = 0; c < 2; c++) {
+    const data = buffer.getChannelData(c);
+    let lp = 0;
+    for (let i = start; i < length; i++) {
+      const t = (i - start) / rate;
+      const k = 0.4 + (dark - 0.4) * Math.min(t / (rt60 * 0.5), 1); // one-pole smoothing, more as it goes
+      lp += (1 - k) * (Math.random() * 2 - 1 - lp);
+      data[i] = lp * Math.exp(-decay * t) * (1 - Math.exp(-t / 0.02)); // swelling in over the first 20 ms
+    }
+    for (let n = 0; n < 6; n++) {
+      const i = start + Math.round(rate * (0.008 + Math.random() * 0.07));
+      data[i] += (Math.random() < 0.5 ? -1 : 1) * 0.25 * (1 - n / 6);
+    }
+    const fade = Math.round(rate * 0.1);
+    for (let i = 0; i < fade; i++) data[length - 1 - i] *= i / fade;
+  }
+  return buffer;
 }
 
 // The text and the halo lie a hair in front of the screen, but from the seats (40–90 m off)
