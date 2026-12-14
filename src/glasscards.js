@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { addCardFixtures } from './fixtures.js';
 
 // The glass cards (see GLASS_CARDS in main.js): a grid of sheets of low-iron (Optiwhite) glass
-// hung just off a wall, each with its text frosted (acid-etched) into its front face. The sheet
+// hung just off a wall, each with its text frosted on its front face. The sheet
 // is clear glass (real transmission: you see the wall through it); the letters are the same
 // glass gone rough and milky, so they blur what's behind and scatter the light that falls on
 // them, reading pale against the wall.
@@ -75,18 +75,17 @@ export function addGlassCards(root, config, shadeFrom) {
   };
   // Roughness 1 scaled by the map's green; transmission 1 by its red.
   const front = glass({ roughnessMap: map, transmissionMap: map });
-  // Shade the cut after transmission so the dark edge stays visible against
-  // the lit wall. Blue is neutral on clear glass and the flat frosted floor.
+  // The blue channel carries the grain of the white frost. Keep the clear
+  // glass tint outside the strokes and let the room lights shade the finish.
   const shade = front.onBeforeCompile;
   const shadeKey = front.customProgramCacheKey?.() ?? '';
-  front.customProgramCacheKey = () => shadeKey + '+engraved';
+  front.customProgramCacheKey = () => shadeKey + '+surfaceFrost';
   front.onBeforeCompile = (shader, renderer) => {
     shade?.call(front, shader, renderer);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      float bevel = (texture2D(roughnessMap, vRoughnessMapUv).b * 255.0 - 128.0) / 127.0;
-      outgoingLight *= 1.0 + 0.42 * bevel;
-      outgoingLight += vec3(0.14) * max(bevel, 0.0);
-      #include <opaque_fragment>
+    shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
+      #include <roughnessmap_fragment>
+      float coverage = clamp((1.0 - texelRoughness.r) / ${(1 - frost.transmission).toFixed(4)}, 0.0, 1.0);
+      diffuseColor.rgb = diffuseColor.rgb * (1.0 - coverage) + vec3(1.55 * texelRoughness.b);
     `);
   };
   const back = glass({ roughness: clear.roughness });
@@ -285,8 +284,8 @@ function frostMap(texts, columns, rows, card, clear, frost) {
   let px = Math.round(ch * 0.2);
   while (px > 8 && !fits(px)) px--;
 
-  // Red: transmission, green: roughness, blue: signed bevel lighting.
-  const rgb = ({ transmission, roughness }) => `rgb(${Math.round(transmission * 255)}, ${Math.round(roughness * 255)}, 128)`;
+  // Red: transmission, green: roughness, blue: frost grain.
+  const rgb = ({ transmission, roughness }) => `rgb(${Math.round(transmission * 255)}, ${Math.round(roughness * 255)}, 0)`;
   ctx.fillStyle = rgb(clear);
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.font = `${px}px ${FONT}`;
@@ -300,15 +299,17 @@ function frostMap(texts, columns, rows, card, clear, frost) {
     lines.forEach((line, j) => ctx.fillText(line, x, y + (j - (lines.length - 1) / 2) * px * LINE));
   });
 
-  // Compare the stroke mask above and below each texel. The upper inner wall
-  // is in shadow and the lower lip catches the ceiling light. Bake this before
-  // mipmapping so it softens with distance. Leave the frost mask untouched.
+  // Stable, fine grain only inside the lettering. Mipmaps average it at a distance.
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const data = pixels.data;
-  const offset = 4 * (Math.round(frost.relief) * canvas.width);
-  const scale = 127 / (255 * (clear.transmission - frost.transmission));
-  for (let i = offset; i < data.length - offset; i += 4) {
-    data[i + 2] = 128 + (data[i + offset] - data[i - offset]) * scale;
+  let seed = 5555;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] === 255) continue;
+    const coverage = (255 - data[i]) / (255 * (1 - frost.transmission));
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const grain = seed / 4294967296 - 0.5;
+    data[i + 1] += coverage * grain * 64;
+    data[i + 2] = coverage * (215 + grain * 80);
   }
   ctx.putImageData(pixels, 0, 0);
 

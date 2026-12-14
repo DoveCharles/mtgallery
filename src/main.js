@@ -199,7 +199,7 @@ const GLASS_CARDS = {
   edge: 0xd2e8e2,
   edgeGlow: 0.015,
   clear: { transmission: 1, roughness: 0.03 },
-  frost: { transmission: 0.12, roughness: 0.7, relief: 0.85 },
+  frost: { transmission: 0.035, roughness: 0.85 },
   spot: { margin: 0.4, out: 3, intensity: 60, lights: 3 },
   // Each card's shadow on the wall, from its spotlight (see castShadows in glasscards.js): what
   // the clear glass, its frosted letters, its edges and the standoffs let through.
