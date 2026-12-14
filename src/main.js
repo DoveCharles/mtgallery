@@ -198,6 +198,9 @@ const GLASS_CARDS = {
   clear: { transmission: 1, roughness: 0.03 },
   frost: { transmission: 0.12, roughness: 0.7 },
   spot: { margin: 0.4, out: 3, intensity: 60, lights: 3 },
+  // Each card's shadow on the wall, from its spotlight (see castShadows in glasscards.js): what
+  // the clear glass, its frosted letters, its edges and the standoffs let through.
+  shadow: { glass: 0.92, text: 0.72, edge: 0.78, steel: 0.62, density: 900, blur: 1.5, pad: 0.12, lift: 0.002 },
 };
 
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
@@ -1041,6 +1044,7 @@ async function start() {
   if (glassCards) {
     const { margin, out, intensity, lights } = GLASS_CARDS.spot;
     // Each light: from the ceiling, `out` in front of the middle of what it lights.
+    const lightOf = []; // where each card's shadow is cast from
     const spot = (shapes) => {
       const corners = shapes.flat();
       const middle = corners.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(corners.length);
@@ -1048,11 +1052,22 @@ async function start() {
       const ceiling = new THREE.Raycaster(below, new THREE.Vector3(0, 1, 0)).intersectObject(glassRoom.getObjectByName('Room'), true)[0];
       const from = below.setY((ceiling?.point.y ?? middle.y + 4) - 0.05);
       setWorld?.lights[GLASS_CARDS.world]?.push(squareSpot(from, corners, { intensity }, shapes));
+      return from;
     };
     if (GLASS_CARDS.layout === 'line') {
       const rects = glassCards.cardRects(margin);
-      for (let i = 0; i < lights; i++) spot(rects.slice(Math.round((i * rects.length) / lights), Math.round(((i + 1) * rects.length) / lights)));
-    } else spot([glassCards.wallRect(margin)]);
+      for (let i = 0; i < lights; i++) {
+        const share = rects.slice(Math.round((i * rects.length) / lights), Math.round(((i + 1) * rects.length) / lights));
+        const from = spot(share);
+        // Each card's shadow as if from straight out in front of it at that light's height (from
+        // the light itself, the end cards' would fall well to one side: a double, not a shadow).
+        for (const r of share) lightOf.push(r.reduce((sum, c) => sum.add(c), new THREE.Vector3()).divideScalar(4).addScaledVector(glassCards.normal, out).setY(from.y));
+      }
+    } else {
+      const from = spot([glassCards.wallRect(margin)]);
+      for (const _ of GLASS_CARDS.texts) lightOf.push(from);
+    }
+    glassCards.castShadows(lightOf, GLASS_CARDS.shadow);
   }
   const downlights = rooms.map((r, i) => DOWNLIT.has(roomNames[i]) && Object.assign(addDownlights(r.root) ?? {}, { world: roomNames[i] })).filter((d) => d?.lights);
   for (const d of downlights) for (const l of d.lights) setWorld?.lights[d.world]?.push(l);

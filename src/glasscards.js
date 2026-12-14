@@ -64,7 +64,7 @@ export function addGlassCards(root, config, shadeFrom) {
   // The texture's cells (a square-ish grid of them, whatever the layout).
   const atlasColumns = Math.ceil(Math.sqrt(texts.length));
   const atlasRows = Math.ceil(texts.length / atlasColumns);
-  const map = frostMap(texts, atlasColumns, atlasRows, card, clear, frost);
+  const { texture: map, px: textPx, lines: textLines } = frostMap(texts, atlasColumns, atlasRows, card, clear, frost);
 
   const shaded = (m) => Object.assign(m, { onBeforeCompile: shadeFrom?.onBeforeCompile, customProgramCacheKey: shadeFrom?.customProgramCacheKey });
   const glass = (extra) => {
@@ -135,7 +135,94 @@ export function addGlassCards(root, config, shadeFrom) {
   const rect = (cx, cy, hw, hh) => [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => group.localToWorld(new THREE.Vector3(cx + x, cy + y, z)));
   const wallRect = (margin) => rect(0, 0, (columns * w + (columns - 1) * gap) / 2 + margin, (rows * h + (rows - 1) * gap) / 2 + margin);
   const cardRects = (margin) => spots.map((p) => rect(p.x, p.y, w / 2 + margin, h / 2 + margin));
-  return { group, meshes: group.children.filter((o) => o !== barrels && o !== caps), materials: [front, back, cut, steel], wallRect, cardRects, normal };
+  const meshes = group.children.filter((o) => o !== barrels && o !== caps);
+
+  // Each card's shadow on the wall, from its light (`lights[i]`, world): drawn, not a shadow map
+  // (that would take the clear glass for solid, and at a spot this wide be a blur). The light
+  // is a point, so a shadow is the card scaled about it onto the wall: the clear glass dims the
+  // wall a little (`glass`, a multiplier: what it lets through), its letters more (`text`: the
+  // frosting scatters the light off its way), its cut edges a thin line (`edge`), and each
+  // standoff a streak (`steel`) from its foot to where its cap's shadow falls. Laid over the
+  // wall `lift` m off it, multiplying what's drawn there; `density` px a metre, blurred `blur` px.
+  const castShadows = (lights, { glass: glassShade, text: textShade, edge: edgeShade, steel: steelShade, density, blur, pad, lift }) => {
+    const zWall = -(standOff + sheet / 2);
+    const cellW = Math.round((w + 2 * pad) * density);
+    const cellH = Math.round((h + 2 * pad) * density);
+    const canvas = Object.assign(document.createElement('canvas'), { width: cellW * atlasColumns, height: cellH * atlasRows });
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const grey = (v) => `rgb(${Math.round(v * 255)}, ${Math.round(v * 255)}, ${Math.round(v * 255)})`;
+    const decal = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(canvas), blending: THREE.MultiplyBlending, premultipliedAlpha: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 });
+    const decals = [];
+    spots.forEach((p, i) => {
+      const light = group.worldToLocal(lights[i].clone());
+      const onWall = (x, y, z) => light.clone().lerp(new THREE.Vector3(x, y, z), (zWall - light.z) / (z - light.z));
+      const col = i % atlasColumns;
+      const row = Math.floor(i / atlasColumns);
+      const [ox, oy] = [col * cellW, row * cellH];
+      const at = (v) => [ox + (v.x - (p.x - w / 2 - pad)) * density, oy + (p.y + h / 2 + pad - v.y) * density];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(ox, oy, cellW, cellH);
+      ctx.clip();
+      ctx.filter = `blur(${blur}px)`;
+      // The sheet (its front and back faces' shadows, between them its edges).
+      const corners = (z) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => at(onWall(p.x + (sx * w) / 2, p.y + (sy * h) / 2, z)));
+      const outline = (pts) => {
+        ctx.beginPath();
+        pts.forEach(([x, y]) => ctx.lineTo(x, y));
+        ctx.closePath();
+      };
+      outline(corners(sheet / 2));
+      ctx.fillStyle = grey(glassShade);
+      ctx.fill();
+      ctx.strokeStyle = grey(edgeShade);
+      ctx.lineWidth = Math.max(1.5, sheet * density);
+      ctx.stroke();
+      // The letters: the card's texture cell scaled about the light onto the wall.
+      const middle = at(onWall(p.x, p.y, sheet / 2));
+      const scale = ((zWall - light.z) / (sheet / 2 - light.z)) * density * (w / CELL[0]);
+      ctx.save();
+      ctx.translate(...middle);
+      ctx.scale(scale, scale);
+      ctx.font = `${textPx}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = grey(textShade);
+      const lines = textLines[i];
+      lines.forEach((l, j) => ctx.fillText(l, 0, (j - (lines.length - 1) / 2) * textPx * LINE));
+      ctx.restore();
+      // The standoffs: from the foot on the wall to the cap's shadow.
+      ctx.strokeStyle = grey(steelShade);
+      ctx.lineWidth = 2 * so.radius * density;
+      ctx.lineCap = 'round';
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        const x = p.x + sx * (w / 2 - so.inset);
+        const y = p.y + sy * (h / 2 - so.inset);
+        ctx.beginPath();
+        ctx.moveTo(...at(new THREE.Vector3(x, y, zWall)));
+        ctx.lineTo(...at(onWall(x, y, sheet / 2 + capH)));
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const geometry = new THREE.PlaneGeometry(w + 2 * pad, h + 2 * pad);
+      const uv = geometry.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, (col + uv.getX(k)) / atlasColumns, 1 - (row + 1 - uv.getY(k)) / atlasRows);
+      const mesh = new THREE.Mesh(geometry, decal);
+      mesh.position.set(p.x, p.y, zWall + lift);
+      mesh.renderOrder = 1; // over the wall (it's drawn with the opaque things, to show through the glass)
+      mesh.name = `GlassCardShadow${i + 1}`;
+      group.add(mesh);
+      decals.push(mesh);
+    });
+    decal.map.anisotropy = 8;
+    meshes.push(...decals);
+    group.updateMatrixWorld(true);
+    return decals;
+  };
+  return { group, meshes, materials: [front, back, cut, steel], wallRect, cardRects, normal, castShadows };
 }
 
 // The cards' frosting: each card's text in its cell, centred, all at one size (the largest at
@@ -185,5 +272,5 @@ function frostMap(texts, columns, rows, card, clear, frost) {
 
   const texture = new THREE.CanvasTexture(canvas); // data, not colour: no sRGB
   texture.anisotropy = 8;
-  return texture;
+  return { texture, px, lines: texts.map(wrap) };
 }
