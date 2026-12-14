@@ -298,7 +298,7 @@ function setFrameColour(hex) {
   deep.copy(base).multiplyScalar(0.12);
   sheen.copy(base).multiplyScalar(2.8);
 }
-const frameDefault = '#59331e';
+const frameDefault = '#36221b';
 setFrameColour(frameDefault);
 
 const FINISHES = {
