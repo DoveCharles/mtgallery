@@ -73,7 +73,12 @@ export function addGlassCards(root, config, shadeFrom) {
     return m;
   };
   // Roughness 1 scaled by the map's green; transmission 1 by its red.
-  const front = glass({ roughnessMap: map, transmissionMap: map });
+  // The red channel doubles as height. Clear glass sits high and the frosted
+  // strokes sit low, so their recessed edges catch the spotlights as you move.
+  const front = glass({
+    roughnessMap: map, transmissionMap: map,
+    bumpMap: map, bumpScale: frost.relief,
+  });
   const back = glass({ roughness: clear.roughness });
   const cut = shaded(new THREE.MeshPhysicalMaterial({ color: edge, metalness: 0, roughness: 0.3, emissive: edge, emissiveIntensity: edgeGlow }));
   // BoxGeometry's faces: ±x, ±y, ±z (the front, +z, towards the room).
