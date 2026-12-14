@@ -720,7 +720,7 @@ export async function addMovie(level, world, listener, reverb) {
         seatedFor += dt;
         if (seatedFor >= SETTLE && openDir !== 1) {
           openDir = 1;
-          if (opened === 0) curtainSounds(0.5);
+          if (opened === 0) curtainSounds(0.25);
         }
       } else if (walk === 'out') {
         // Back along your footsteps (no slowing between them) until you're in the foyer, or
