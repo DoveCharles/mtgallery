@@ -93,11 +93,12 @@ function glassMaterial(old, envMap) {
 const LOGO_PATH = 'M303 266H1149V1177H979V645L810 1022V1171H642V1022L472 645V1177H303Z M534 409H642V645Z M810 409H917L810 645Z';
 const LOGO_VIEW = [226, 222, 1000]; // the favicon's viewBox: x, y, size
 const ENGRAVE = {
-  size: 0.48, // local units the viewBox spans on the contact (the logo is ~0.44 tall)
+  size: 0.6, // local units the viewBox spans on the contact (the logo is ~0.36 tall)
   below: -3.3, // local y under which the cap faces down (the contact's face)
-  stroke: 30, // the groove's width, in viewBox units
-  depth: -0.02, // bumpScale (negative: sunk into the metal)
-  shade: 0.38, // how dark the groove's floor is
+  stroke: 14, // the groove's width, in viewBox units
+  bevel: 2.5, // px the groove's walls slope over (the height's blur)
+  depth: 6, // how steep the walls are in the normal map
+  shade: 0.8, // the groove's grey (1: the metal's own)
   turn: Math.PI, // radians round the bulb's axis (upright as it lies)
   flip: false, // mirror, so it reads the right way round from below
 };
@@ -125,25 +126,45 @@ function engraveContact(bulb) {
   let cap = null;
   bulb.traverse((o) => o.isMesh && o.material.name === 'Material.010' && (cap = o));
   if (!cap?.geometry.attributes.normal) return;
-  // Height: white metal, the outline sunk (softened a little, so its walls bevel).
-  const bump = logoCanvas((ctx, stroke) => {
+  // Height: the metal at 1, the outline's groove sunk to 0, its walls sloped by a blur.
+  // The normal map is its slope (tangent space: +x along u, +y along v, which runs up the
+  // canvas, as the texture's flipped).
+  const normal = logoCanvas((ctx, stroke) => {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, 1024, 1024);
-    ctx.filter = 'blur(3px)';
+    ctx.filter = `blur(${ENGRAVE.bevel}px)`;
     ctx.strokeStyle = '#000';
     stroke();
+    const img = ctx.getImageData(0, 0, 1024, 1024);
+    const h = new Float32Array(1024 * 1024);
+    for (let i = 0; i < h.length; i++) h[i] = img.data[i * 4] / 255;
+    const at = (x, y) => h[Math.min(1023, Math.max(0, y)) * 1024 + Math.min(1023, Math.max(0, x))];
+    const n = new THREE.Vector3();
+    for (let y = 0; y < 1024; y++) {
+      for (let x = 0; x < 1024; x++) {
+        const du = (at(x + 1, y) - at(x - 1, y)) / 2;
+        const dv = (at(x, y - 1) - at(x, y + 1)) / 2;
+        n.set(-du * ENGRAVE.depth, -dv * ENGRAVE.depth, 1).normalize();
+        const i = (y * 1024 + x) * 4;
+        img.data[i] = (n.x * 0.5 + 0.5) * 255;
+        img.data[i + 1] = (n.y * 0.5 + 0.5) * 255;
+        img.data[i + 2] = (n.z * 0.5 + 0.5) * 255;
+        img.data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
   });
-  // Colour: the groove's floor darker (it catches less of the room).
+  // Colour: the groove only a little darker than the metal round it.
   const shade = Math.round(ENGRAVE.shade * 255);
   const color = logoCanvas((ctx, stroke) => {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, 1024, 1024);
-    ctx.filter = 'blur(1.5px)';
+    ctx.filter = 'blur(1px)';
     ctx.strokeStyle = `rgb(${shade},${shade},${shade})`;
     stroke();
   });
   color.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [bump, color]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  for (const t of [normal, color]) t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
 
   // UVs projected straight down the axis onto the contact; everywhere else off the logo.
   const geo = cap.geometry.clone();
@@ -162,7 +183,7 @@ function engraveContact(bulb) {
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   cap.geometry = geo;
-  Object.assign(cap.material, { map: color, bumpMap: bump, bumpScale: ENGRAVE.depth });
+  Object.assign(cap.material, { map: color, normalMap: normal });
   cap.material.needsUpdate = true;
 }
 
