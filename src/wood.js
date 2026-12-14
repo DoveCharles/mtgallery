@@ -337,6 +337,8 @@ vec4 charAt(vec2 g) {
   float splitLo = mix(0.2, 0.52, charHash(vec3(board, 5.9, 3.3)));
   float gritty = charHash(vec3(board, 3.4, 7.2));
   float tone = charHash(vec3(board, 6.6, 0.8));
+  // Keep the darker boards intact and soften the brightest charcoal and sheen.
+  tone -= 0.45 * max(tone - 0.45, 0.0);
   float across = fract(g.x / charBoard);
   float edge = min(across, 1.0 - across) * charBoard; // to the nearest seam
   float seam = 1.0 - smoothstep(0.003, 0.003 + max(0.003, fwidth(edge) * 1.5), edge); // a gap ~1 cm across
@@ -393,7 +395,7 @@ vec4 charAt(vec2 g) {
   colour = mix(colour, charDeep, max(max(crack, seam), knot * 0.8));
   colour *= (0.85 + 0.3 * charFbm(vec3(g.x * 1.5, g.y * 0.5, bh * 3.0))) * (1.0 - 0.3 * lip) * (0.85 + 0.3 * tone);
   float rough = mix(0.5 + 0.25 * scale - 0.15 * dome * split + 0.1 * grit + 0.15 * ash, 1.0, max(crack, seam));
-  return vec4(colour, rough);
+  return vec4(colour, rough + 0.35 * max(0.65 - rough, 0.0));
 }
 #if CHAR_ARROWS > 0
 // Signed distance (m) to an arrow pointing along +s, l long, centred on the origin.
