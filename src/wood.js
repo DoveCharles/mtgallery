@@ -315,6 +315,17 @@ vec4 charScales(vec2 c, float seed, float splitLo) {
   float dome = 1.0 - smoothstep(0.0, 0.8, cell.x);
   return vec4(crack, dome, charHash(vec3(cell.zw, seed * 5.0)), split);
 }
+// Where on the boards p is: x across the grain, y along it (m).
+vec2 charG(vec3 p) {
+  vec3 n = abs(vCharNormal);
+  return n.y > max(n.x, n.z) ? p.zx : vec2(p.y, n.x > n.z ? p.z : p.x);
+}
+#if CHAR_ARROWS > 0
+#define CHAR_CUT 0.009 // how deep the arrows are cut (m)
+uniform vec3 charArrowAt[CHAR_ARROWS]; // centre
+uniform vec3 charArrowOut[CHAR_ARROWS]; // the face's normal
+uniform vec4 charArrowDir[CHAR_ARROWS]; // the way it points; w its length
+#endif
 // Colour (linear) and roughness at g: x across the grain, y along it (m).
 vec4 charAt(vec2 g) {
   float board = floor(g.x / charBoard);
@@ -334,6 +345,13 @@ vec4 charAt(vec2 g) {
   // (a cathedral) or round a knot, and the char follows them, cracking along the rings.
   float seg = floor(g.y / 1.2);
   float kind = charHash(vec3(board, seg, 1.3));
+#if CHAR_ARROWS > 0
+  // None round an arrow, to keep it clear.
+  for (int i = 0; i < CHAR_ARROWS; i++) {
+    vec2 ga = charG(charArrowAt[i]);
+    if (floor(ga.x / charBoard) == board && abs(ga.y - (seg + 0.5) * 1.2) < 1.2 + charArrowDir[i].w) kind = 0.0;
+  }
+#endif
   float fx = charHash(vec3(board, seg, 3.7));
   float u = (across - mix(0.3, 0.7, fx)) * charBoard;
   float v = (g.y - (seg + mix(0.35, 0.65, charHash(vec3(board, seg, 6.1)))) * 1.2) * (charHash(vec3(board, seg, 8.8)) > 0.5 ? 1.0 : -1.0);
@@ -378,9 +396,6 @@ vec4 charAt(vec2 g) {
   return vec4(colour, rough);
 }
 #if CHAR_ARROWS > 0
-uniform vec3 charArrowAt[CHAR_ARROWS]; // centre
-uniform vec3 charArrowOut[CHAR_ARROWS]; // the face's normal
-uniform vec4 charArrowDir[CHAR_ARROWS]; // the way it points; w its length
 // Signed distance (m) to an arrow pointing along +s, l long, centred on the origin.
 float charArrowShape(vec2 q, float l) {
   float head = 0.17, halfHead = 0.1, halfShaft = 0.032;
@@ -395,25 +410,51 @@ float charArrowShape(vec2 q, float l) {
 }
 #endif
 vec4 charBoardAt() {
-  vec3 n = abs(vCharNormal);
-  vec2 g = n.y > max(n.x, n.z) ? vChar.zx : vec2(vChar.y, n.x > n.z ? vChar.z : vChar.x);
-  vec4 c = charAt(g);
+  vec3 p = vChar;
 #if CHAR_ARROWS > 0
-  // The arrows burnt deeper into the char: the same scales and cracks, a little sunk and
-  // darker, with a dark edge round them.
+  // The arrows cut into the char, a centimetre or so deep. Not modelled: looking into the
+  // cut, the eye's ray is followed down to its floor (so the floor shifts against the face as
+  // you move), or, if it meets the side first, that's what shows: a wall, lit where it faces
+  // up into the light and dark where it faces down. The upper edge shades the floor below it.
+  // Floor and walls are the same char, the floor darker.
+  float floorShade = -1.0; // -1: on the face; else on the floor, this bright
+  float wallLight = -1.0; // -1: not on a wall; else how much it faces the light
   for (int i = 0; i < CHAR_ARROWS; i++) {
+    vec3 n = charArrowOut[i];
     vec3 d = vChar - charArrowAt[i];
-    float on = step(0.9, dot(vCharNormal, charArrowOut[i])) * step(abs(dot(d, charArrowOut[i])), 0.05); // its face only
+    if (dot(vCharNormal, n) < 0.9 || abs(dot(d, n)) > 0.05) continue; // its face only
     vec3 along = charArrowDir[i].xyz;
-    vec2 q = vec2(dot(d, along), dot(d, cross(charArrowOut[i], along)));
-    float sd = charArrowShape(q, charArrowDir[i].w);
-    float aa = max(fwidth(sd), 1e-4);
-    float inside = (1.0 - smoothstep(-aa, aa, sd)) * on;
-    float wall = (1.0 - smoothstep(0.0, 0.004 + aa, abs(sd + 0.002))) * on;
-    c.rgb *= 1.0 - 0.8 * inside;
-    c.rgb = mix(c.rgb, charDeep * 0.5, wall * 0.8);
-    c.a = mix(c.a, min(1.0, c.a + 0.15), inside); // duller
-    charHeight -= 0.8 * smoothstep(0.002, -0.006, sd) * on;
+    vec3 side = cross(n, along);
+    float l = charArrowDir[i].w;
+    vec2 q = vec2(dot(d, along), dot(d, side));
+    if (charArrowShape(q, l) > 0.0) continue;
+    vec3 view = normalize(vChar - cameraPosition);
+    vec3 down = view * (CHAR_CUT / max(-dot(view, n), 0.15));
+    vec2 qf = q + vec2(dot(down, along), dot(down, side));
+    vec2 up = vec2(along.y, side.y); // world up, in the face
+    float sf = charArrowShape(qf, l);
+    if (sf < 0.0) {
+      p = vChar + down;
+      // In the shadow of the edge above when the light's way up (in the face) leaves the cut.
+      float lit = smoothstep(0.0, 0.004, -charArrowShape(qf + up * CHAR_CUT * 1.6, l));
+      floorShade = mix(0.12, 0.35, lit);
+    } else {
+      // On the wall: the side the ray met, its normal (into the cut) from the shape's slope.
+      vec2 e = vec2(0.001, 0.0);
+      vec2 grad = vec2(charArrowShape(q + e.xy, l) - charArrowShape(q - e.xy, l), charArrowShape(q + e.yx, l) - charArrowShape(q - e.yx, l));
+      wallLight = clamp(dot(-normalize(grad), up), 0.0, 1.0);
+    }
+  }
+#endif
+  vec4 c = charAt(charG(p));
+#if CHAR_ARROWS > 0
+  if (floorShade >= 0.0) {
+    c.rgb *= floorShade;
+    c.a = min(1.0, c.a + 0.1);
+  } else if (wallLight >= 0.0) {
+    c.rgb = charBlack * mix(0.08, 0.6, wallLight);
+    c.a = 0.9;
+    charHeight = -1.0;
   }
 #endif
   return c;
