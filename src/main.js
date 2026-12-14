@@ -113,8 +113,10 @@ const CUBE_PROBE = { object: 'Cube', intensity: 1.25, colour: 0.8, roughness: 0.
 // room as the cube does (the cube's probe, box-projected, the plinth left out of its photo) at
 // `intensity`, sharp (`roughness`). Each sheet lets through `pass` of the light (linear rgb: low-iron
 // glass's ~91%, its faint aqua), so what's seen through two walls is a touch dimmer. Their cut
-// edges are the pale aqua of low-iron glass (`edge`), catching light along them (`edgeGlow`).
-const PLINTH_GLASS = { object: 'Plinth', sheet: 0.012, ior: 1.52, roughness: 0.02, intensity: 2, pass: [0.89, 0.93, 0.92], edge: 0xcfeae4, edgeGlow: 0.15 };
+// edges are the pale green of low-iron glass (`edge`), lit by the room (a faint `edgeGlow` of
+// their own), and show along the floor too: a `foot` m high line of it at each wall's base, darker
+// (`footShade` of the colour: it's seen through the glass, and sits in the plinth's spotlight).
+const PLINTH_GLASS = { object: 'Plinth', sheet: 0.019, ior: 1.52, roughness: 0.02, intensity: 2, pass: [0.89, 0.93, 0.92], edge: 0xb9dccf, edgeGlow: 0.015, foot: 0.012, footShade: 0.3 };
 const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
 // so it doesn't shine through the walls (see setLightBox).
@@ -526,11 +528,13 @@ function addDioramaSpot(room) {
 // The plinth's glass sheets (see PLINTH_GLASS), alongside the solid plinth, which is hidden.
 // Its materials keep the shade zones' patch the plinth's own had.
 function glassPlinth(plinth) {
-  const { sheet: t, ior, roughness, intensity, pass, edge, edgeGlow } = PLINTH_GLASS;
+  const { sheet: t, ior, roughness, intensity, pass, edge, edgeGlow, foot, footShade } = PLINTH_GLASS;
   const shaded = (m) => Object.assign(m, { onBeforeCompile: plinth.material.onBeforeCompile, customProgramCacheKey: plinth.material.customProgramCacheKey });
   const face = shaded(new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0, roughness, transmission: 1, thickness: 0, ior, specularIntensity: 1, envMapIntensity: intensity, side: THREE.DoubleSide }));
   face.color.setRGB(...pass, THREE.LinearSRGBColorSpace);
-  const cut = shaded(new THREE.MeshPhysicalMaterial({ color: edge, metalness: 0, roughness: 0.15, emissive: edge, emissiveIntensity: edgeGlow, envMapIntensity: intensity }));
+  const cut = shaded(new THREE.MeshPhysicalMaterial({ color: edge, metalness: 0, roughness: 0.3, emissive: edge, emissiveIntensity: edgeGlow, envMapIntensity: 1 }));
+  const footing = shaded(new THREE.MeshPhysicalMaterial({ metalness: 0, roughness: 0.3, envMapIntensity: 1 }));
+  footing.color.set(edge).multiplyScalar(footShade);
   // Its extent in its parent (the room), whose up is +y.
   plinth.geometry.computeBoundingBox();
   const box = plinth.geometry.boundingBox.clone().applyMatrix4(plinth.matrix);
@@ -538,12 +542,21 @@ function glassPlinth(plinth) {
   const group = new THREE.Group();
   group.name = 'PlinthGlass';
   // A sheet from `lo` to `hi`, thin along `axis` (0 x, 1 y, 2 z): its two faces clear, its four cut edges not.
-  const sheet = (lo, hi, axis) => {
+  // A wall also gets its foot: its bottom edge, seen through its faces along the floor (just
+  // inside them, so they don't fight over the same depth).
+  const box3 = (lo, hi, materials) => {
     const size = hi.clone().sub(lo);
-    const materials = [0, 1, 2, 3, 4, 5].map((i) => (i >> 1 === axis ? face : cut)); // BoxGeometry's faces: ±x, ±y, ±z
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), materials);
     mesh.position.copy(lo).add(hi).multiplyScalar(0.5);
     group.add(mesh);
+  };
+  const sheet = (lo, hi, axis) => {
+    box3(lo, hi, [0, 1, 2, 3, 4, 5].map((i) => (i >> 1 === axis ? face : cut))); // BoxGeometry's faces: ±x, ±y, ±z
+    if (axis === 1) return;
+    const inset = 0.001;
+    const footLo = lo.clone().setComponent(axis, lo.getComponent(axis) + inset);
+    const footHi = hi.clone().setComponent(axis, hi.getComponent(axis) - inset).setY(lo.y + foot);
+    box3(footLo, footHi, footing);
   };
   const v = (x, y, z) => new THREE.Vector3(x, y, z);
   const top = max.y - t; // the walls stop under the lid
@@ -554,7 +567,7 @@ function glassPlinth(plinth) {
   sheet(v(min.x, top, min.z), v(max.x, max.y, max.z), 1); // the lid
   plinth.parent.add(group);
   plinth.visible = false;
-  return { group, meshes: group.children, materials: [face, cut] };
+  return { group, meshes: group.children, materials: [face, cut, footing] };
 }
 
 // Square spotlight fixtures on the ceiling over the diorama and the cube on its plinth (the
