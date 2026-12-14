@@ -96,7 +96,9 @@ const GALLERY = {
 // The metal cube on the plinth reflects the room around it (a probe, see probe.js), not the
 // sky, which turned it blue. Re-photographed every `every` s while you're in the room, so it
 // picks up the frames' lights as they come on.
-const CUBE_PROBE = { object: 'Cube', intensity: 2, every: 0.5 }; // (intensity: the room's dark, so it's doubled)
+// The room's dark, so its reflection is boosted (`intensity`), the metal lighter than Blender's
+// (`colour`, like steel's) and satin (`roughness`), spreading what light there is over each face.
+const CUBE_PROBE = { object: 'Cube', intensity: 4.5, colour: 0.6, roughness: 0.35, every: 0.5 };
 const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
 // so it doesn't shine through the walls (see setLightBox).
@@ -890,6 +892,7 @@ async function start() {
     setWorld?.(portals.world);
     probeAge = 0;
   };
+  for (const m of cubeProbe?.materials ?? []) Object.assign(m, { roughness: CUBE_PROBE.roughness }).color.setScalar(CUBE_PROBE.colour);
   if (cubeProbe) updateCubeProbe();
   await warmUp(portals, ao, bloom, setWorld);
   overlay.classList.add('hidden');
