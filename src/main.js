@@ -65,7 +65,7 @@ const METAL_FLOORS = { 'room5555-left': {}, 'room5555-right': { worldUVs: true, 
 const PALE = { tint: 0.12 };
 const WORN_WALLS = {
   'room5555-left': { 'Material.003': PALE, CinemaWall: {} },
-  'room5555-right': { 'Material.003': { tint: 0.04, amount: 0.05 } }, // fainter: the diorama's and cube's rooms
+  'room5555-right': { 'Material.003': { tint: 0.01, amount: 0.0125 } }, // fainter: the diorama's and cube's rooms
   'bedroom-closed': { Room: PALE, Material: PALE },
   'bedroom-open': { Room: PALE, Material: PALE },
 };
