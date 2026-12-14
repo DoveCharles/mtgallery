@@ -15,12 +15,9 @@ import { applyShadeZones, setShadeZone } from './shade.js';
 // SEAT_AT of the way down the middle, turning to face the screen, while the house lights
 // (the curtain lights and the floor strips) dim over DIM_TIME. Seated, the view is held on the
 // screen, and SETTLE s later the curtains part over OPEN_TIME, then the screens start. Try
-// to move (WASD or the joystick) and it all runs backwards: the curtains close and the lights
-// come up as you're walked back out the way you came (your footsteps, kept in a TRAIL since
-// you came through the entrance), through the doorway into the foyer (the lightbulb's room),
-// where you're let go, RELEASE_PAST m behind the back wall. The
-// show only runs while you're in the room. An invisible wall WALL_AT of the way down keeps
-// you back from the screen.
+// to move (WASD or joystick) to regain control immediately. The show continues until
+// you cross back out through the doorway, when the curtains close and the lights come up.
+// An invisible wall WALL_AT of the way down keeps you back from the screen.
 // The cinema is dark (a shade zone, see shade.js, from its back wall to the screen): what
 // lights it is the screens' glow, once the curtains part, the curtain lights, and a strip of light
 // along the floor down each side, SIDE_INSET m in from the side walls.
@@ -33,9 +30,6 @@ const SEAT_AT = 0.42; // where you're walked to (down the middle)
 const SETTLE = 2; // s seated before the curtains part
 const CARDS_AFTER = 1; // s the curtains stay open on the blank screens before the text starts
 const TURN = 2.5; // how quickly the view swings round as you're walked (1/s)
-const TRAIL = 0.5; // m between the footsteps kept for the walk out; within LOOP m of an earlier one, the loop since is cut
-const LOOP = 1;
-const RELEASE_PAST = 8.5; // m: through the back wall's doorways (it's 7 m thick) and 1.5 m into the foyer
 const STALL = 2; // s without getting closer before a walk gives up on where it's heading
 const DIM_TIME = 3; // s
 const OPEN_TIME = 6; // s
@@ -193,15 +187,12 @@ export async function addMovie(level, world, listener, reverb) {
 
   // Where you're walked: the seat.
   const seat = center.clone().addScaledVector(inward, start + SEAT_AT * depth - center.dot(inward));
-  // Your footsteps since you came in (see TRAIL), and the ones left to retrace on the walk out.
-  const trail = [];
-  let route = [];
 
-  // The show so far.
-  let walk = 'free'; // then 'in', 'seated', 'out' (retracing your steps), and 'free' again
-  let lastAlong = -Infinity; // how far in you were last frame (to catch crossing TRIGGER)
-  let armed = false; // movement let go of since you were taken in hand (so pressing again means leave)
-  let seatedFor = 0;
+  // The show continues independently of the guided walk.
+  let inside = false;
+  let walk = 'free'; // 'in' during the approach, then 'seated' until movement
+  let armed = false; // ignore the movement held while crossing the threshold
+  let settledFor = 0; // time since reaching the seat or taking control early
   let best = Infinity; // the closest a walk has come to where it's heading
   let stalled = 0;
   let dimDir = 0; // the house lights going down (1), up (-1)
@@ -608,12 +599,12 @@ export async function addMovie(level, world, listener, reverb) {
   // Walking you somewhere (on the floor): towards `target`, slowing over the last metre.
   // True once there, or once it's stopped getting any closer for STALL s (something's in the way).
   const steer = new THREE.Vector3();
-  const goTo = (player, target, dt, near = 0.1) => {
+  const goTo = (player, target, dt) => {
     steer.copy(target).sub(player.position).setY(0);
     const dist = steer.length();
     if (dist < best - 0.05) [best, stalled] = [dist, 0];
     else stalled += dt;
-    if (dist < near || stalled > STALL) return true;
+    if (dist < 0.1 || stalled > STALL) return true;
     player.steer = steer.multiplyScalar(Math.min(1, dist) / dist);
     return false;
   };
@@ -635,15 +626,16 @@ export async function addMovie(level, world, listener, reverb) {
     look(player, toScreen, Math.atan2(toScreen.y, Math.hypot(toScreen.x, toScreen.z)), dt);
   };
   const take = (player) => {
+    inside = true;
+    settledFor = 0;
     heading('in');
     armed = false;
     player.enabled = false;
-    player.held = true; // (the joystick stays up, to leave by)
+    player.held = true; // (the joystick stays up, to regain control)
     dimDir = 1;
   };
   const leave = () => {
-    heading('out');
-    route = [...trail];
+    inside = false;
     dimDir = -1;
     if (opened > 0) curtainSounds(); // (stopping any still going as they opened)
     else for (const sound of sounds) sound.stop();
@@ -651,7 +643,6 @@ export async function addMovie(level, world, listener, reverb) {
   };
   const release = (player) => {
     walk = 'free';
-    trail.length = 0;
     player.steer = null;
     player.held = false;
     player.enabled = true;
@@ -689,52 +680,35 @@ export async function addMovie(level, world, listener, reverb) {
     // `here`: the player is in this world; `player` for how far in they are.
     update(dt, here, player) {
       if (!here) {
-        // Gone (some other way than walked out).
         if (walk !== 'free') release(player);
-        trail.length = 0;
+        inside = false;
         if (dimDir || openDir || house < 1) reset();
         return;
       }
       const along = (player.position.dot(inward) - start) / depth;
-      if (walk === 'free' && player.enabled && lastAlong < TRIGGER && along >= TRIGGER) take(player);
-      lastAlong = along;
-      if (walk === 'free') {
-        const p = player.position;
-        const loop = trail.findIndex((q) => Math.hypot(q.x - p.x, q.z - p.z) < LOOP);
-        if (loop >= 0 && loop < trail.length - 2) trail.length = loop + 1;
-        const last = trail[trail.length - 1];
-        if (!last || Math.hypot(last.x - p.x, last.z - p.z) >= TRAIL) trail.push(p.clone());
+      if (!inside && player.enabled && along >= TRIGGER) take(player);
+      if (inside && along < TRIGGER) {
+        if (walk !== 'free') release(player);
+        leave();
       }
 
       if (walk !== 'free') {
         if (!player.wantsToMove()) armed = true;
-        else if (armed && (walk === 'in' || walk === 'seated')) leave();
+        else if (armed) release(player);
       }
-      if (walk === 'in') {
+      if (walk !== 'free') {
         lookAtScreen(player, dt);
-        if (goTo(player, seat, dt)) {
+        if (walk === 'in' && goTo(player, seat, dt)) {
           heading('seated');
           player.steer = null;
-          seatedFor = 0;
         }
-      } else if (walk === 'seated') {
-        lookAtScreen(player, dt);
-        seatedFor += dt;
-        if (seatedFor >= SETTLE && openDir !== 1) {
+      }
+      if (inside && walk !== 'in' && openDir !== 1) {
+        settledFor += dt;
+        if (settledFor >= SETTLE) {
           openDir = 1;
           if (opened === 0) curtainSounds(0.125);
         }
-      } else if (walk === 'out') {
-        // Back along your footsteps (no slowing between them) until you're in the foyer, or
-        // they run out.
-        if (player.steer) look(player, player.steer, 0, dt);
-        const target = route[route.length - 1];
-        if (!target || player.position.dot(inward) < start - RELEASE_PAST) release(player);
-        else if (goTo(player, target, dt, 0.3)) {
-          // (Past a footstep, or stuck short of it: on to the next.)
-          route.pop();
-          [best, stalled] = [Infinity, 0];
-        } else if (route.length > 1) player.steer.normalize();
       }
 
       if (dimDir) {
