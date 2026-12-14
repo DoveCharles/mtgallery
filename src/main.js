@@ -425,13 +425,15 @@ function carpetUvs(mesh) {
 function slitMask(exit, slit, material) {
   const w = exit.width / 2 + 0.02;
   const h = exit.height / 2 + 0.02;
-  const shape = new THREE.Shape([new THREE.Vector2(-w, -h), new THREE.Vector2(w, -h), new THREE.Vector2(w, h), new THREE.Vector2(-w, h)]);
+  // Cover the corridor down to the floor even at the maximum slider height.
+  const bottom = -h - 1.5;
+  const shape = new THREE.Shape([new THREE.Vector2(-w, bottom), new THREE.Vector2(w, bottom), new THREE.Vector2(w, h), new THREE.Vector2(-w, h)]);
   const sw = slit.width / 2;
   const sh = slit.height / 2;
   shape.holes.push(new THREE.Path([new THREE.Vector2(-sw, -sh), new THREE.Vector2(-sw, sh), new THREE.Vector2(sw, sh), new THREE.Vector2(sw, -sh)]));
   const mask = new THREE.Mesh(new THREE.ShapeGeometry(shape), material);
   mask.name = `SlitMask_${exit.id}`;
-  exit.frame.matrixWorld.decompose(mask.position, mask.quaternion, mask.scale);
+  exit.frame.add(mask);
   mask.translateZ(0.003); // just on the near side of the screen
   return mask;
 }
@@ -582,6 +584,7 @@ function debugDioramaHeight(box, levels, player, portals) {
   const shadow = box.getObjectByName('DioramaFloorShadow');
   const slits = LINKS.map(([id]) => portals.byId.get(id))
     .filter((p) => p?.world === BULB_ROOM.world && p.linked)
+    .flatMap((p) => [p, p.linked])
     .map((p) => ({ p, y: p.frame.position.y }));
   // The merged collider retains the vertex order of the levels and their meshes.
   const positions = player.collider.geometry.attributes.position;
@@ -1163,13 +1166,18 @@ async function start() {
     // each cost a whole AO pass.
     afterView: (cam, target, level, scissor, portal) => level === 0 && ao.renderFactor(cam, scissor, portal),
   });
-  for (const [a, b] of LINKS) if (portals.byId.has(a) && portals.byId.has(b)) portals.connect(a, b);
   // Funnels into the slits, and into their exits (which show only the slit, see slitMask,
   // and lead to it: an exit's offset from its centre is kept on the far side).
   for (const [a, b] of LINKS) {
     const slit = portals.byId.get(a);
     const exit = portals.byId.get(b);
-    if (!slit?.linked || !exit) continue;
+    if (!slit || !exit) continue;
+    // Both rooms share a floor elevation. Match the opening heights so the
+    // portal transform never puts the player above or below the other floor.
+    exit.frame.position.y = slit.frame.position.y;
+    exit.frame.updateMatrixWorld(true);
+    exit.plane.setFromNormalAndCoplanarPoint(exit.normal, exit.frame.position);
+    portals.connect(slit, exit);
     player.addFunnel(slit.frame, slit.width, slit.height, { face: SLIT_FACE, stand: SLIT_DEPTH + player.radius + 0.01 });
     if (b in SLIT_MASKED) player.addFunnel(exit.frame, slit.width, slit.height, { face: exit.width / 2 });
   }
@@ -1182,7 +1190,6 @@ async function start() {
     exit.resize(slit.width, slit.height); // only the slit shows the way back, even up close
     if (kind === 'space') {
       const panel = mask(starry ??= starsMaterial());
-      scene.add(panel);
       spaceMeshes.push(panel);
     } else {
       const room = rooms[roomNames.indexOf(id.split('/')[0])];
@@ -1190,7 +1197,6 @@ async function start() {
       room?.root.traverse((o) => o.isMesh && o.material.name === WALL_MATERIAL && (wall ??= o.material));
       const panel = mask(wall ?? new THREE.MeshStandardMaterial({ color: 0xe7e7e7 }));
       panel.receiveShadow = true;
-      scene.add(panel);
     }
   }
   const box = worldRoots[BULB_ROOM.world]?.getObjectByName(BULB_ROOM.spot.object);

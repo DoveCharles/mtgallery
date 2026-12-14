@@ -294,7 +294,12 @@ export class Player {
         return -Math.sign(offset) * Math.min(over * Math.min(1, progress / left), progress * 2);
       };
       b.x += ease(b.x, f.halfWidth);
-      lift = ease(b.y, f.halfHeight);
+    }
+    // Keep the eye inside a narrowing vertical opening as it approaches.
+    // This counters the return to normal eye height, even from a stop at the face.
+    if (outside && left <= f.reach && progress >= -1e-5) {
+      const limit = f.halfHeight + Math.max(0, b.z - f.stand) * 0.75;
+      lift = THREE.MathUtils.clamp(b.y, -limit, limit) - b.y;
     }
     if (b.z < f.stand) {
       const lined = Math.abs(b.x) <= f.halfWidth + 0.01 && Math.abs(b.y + lift) <= f.halfHeight + 0.01;

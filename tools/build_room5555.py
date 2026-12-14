@@ -55,7 +55,7 @@ SLIT_DOORS = "DieramaDoors"
 SLITS = {+1: "SlitClosed", -1: "SlitOpen"}
 SLIT_DEPTH = 0.07  # how far into the slit the portal sits (the door is 0.207 thick)
 # How far the Dierama floats off the floor (before SCALE), its doors, slits and pictures with it.
-DIERAMA_LIFT = 0.40
+DIERAMA_LIFT = 0.192  # 24 cm after scaling
 # Textures missing from the .blend's paths, from blender/textures.
 TEXTURES = {
     "test 3 1.tiff": "wax_scan.jpg",  # downsized from Wax Scans/test 3 1.tiff
