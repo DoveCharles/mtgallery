@@ -26,6 +26,7 @@ import { hangPaintings } from './paintings.js';
 import { starsMaterial } from './stars.js';
 import { staticMaterial, addStatic, setStaticTime, addStaticHiss } from './static.js';
 import { Sfx } from './sfx.js';
+import { Reverb } from './reverb.js';
 
 const overlay = document.getElementById('overlay');
 const status = document.getElementById('status');
@@ -139,6 +140,21 @@ const BULB_ROOM = {
 };
 
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
+// Which reverb (a space in reverb.js) you hear where: a whole world's `all`, else the first of
+// its `zones` you're in, each [space, [x0, z0, x1, z1]...] in the room's own metres (measured
+// off its walls; the floor's at 0, and the zones reach from under it to over the ceiling).
+// Nowhere listed is dry.
+const REVERB_ZONES = {
+  start: { all: 'start' },
+  'room5555-left': {
+    zones: [
+      ['cinema', [-49.5, -30.5, -31.45, -1.1]],
+      // The two doorways through the cinema's back wall (it's 7 m thick), and the entrance's corridor.
+      ['passage', [-31.45, -22.3, -24.3, -20], [-31.45, -11.85, -24.3, -9.55], [-12.3, -17.25, -3, -14.6]],
+      ['foyer', [-24.3, -30.5, -12.3, -1.1]],
+    ],
+  },
+};
 
 // Keypad codes and the rooms they open (public/levels/<room>.glb, entered through its
 // "Entrance" portal): one room for the code, or one per door (by the door's mesh name).
@@ -684,7 +700,8 @@ async function start() {
   const resumeAudio = () => listener.context.state !== 'running' && listener.context.resume();
   addEventListener('pointerdown', resumeAudio);
   addEventListener('keydown', resumeAudio);
-  const sfx = isStart ? new Sfx(listener) : null;
+  const reverb = new Reverb(listener);
+  const sfx = isStart ? new Sfx(listener, reverb) : null;
   const level = await loadLevel(`/levels/${levelName}.glb`, scene, (e) => {
     if (e.total) status.textContent = `Loading… ${Math.round((e.loaded / e.total) * 100)}%`;
   }, isMovingPart, isStart ? { world: 'start' } : {});
@@ -694,6 +711,17 @@ async function start() {
       loadLevel(`/levels/${name}.glb`, scene, null, undefined, { world: name, offset: new THREE.Vector3(ROOM_SPACING * (i + 1), ROOM_HEIGHT, 0) }),
     ),
   );
+  // The reverb for where `p` (world space) is in `world` (see REVERB_ZONES).
+  const worldRoots = Object.fromEntries([[isStart ? 'start' : levelName, level.root], ...rooms.map((r, i) => [roomNames[i], r.root])]);
+  const local = new THREE.Vector3();
+  const reverbSpace = (world, p) => {
+    const z = REVERB_ZONES[world];
+    if (!z) return null;
+    if (z.all) return z.all;
+    worldRoots[world].worldToLocal(local.copy(p));
+    const inBox = ([x0, z0, x1, z1]) => local.x >= x0 && local.x <= x1 && local.z >= z0 && local.z <= z1;
+    return z.zones.find(([, ...boxes]) => boxes.some(inBox))?.[0] ?? null;
+  };
 
   const roomConcrete = {}; // by side
   const bare = {}; // by side
@@ -927,10 +955,10 @@ async function start() {
       setWorld?.lights[s.world]?.push(l);
     }
   }
-  const movies = (await Promise.all([level, ...rooms].map((l, i) => addMovie(l, worldNames[i], listener)))).filter(Boolean);
+  const movies = (await Promise.all([level, ...rooms].map((l, i) => addMovie(l, worldNames[i], listener, reverb)))).filter(Boolean);
   for (const m of movies) for (const l of m.lights) setWorld?.lights[m.world]?.push(l);
   for (const m of movies) player.blockers.push(...m.blockers);
-  const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv, { dark: BULB_DARK[worldNames[i]] ?? 1 })))).filter(Boolean);
+  const bulbs = (await Promise.all([level, ...rooms].map((l, i) => addFlickeringBulb(l, listener, worldNames[i], roomEnv, { dark: BULB_DARK[worldNames[i]] ?? 1, reverb })))).filter(Boolean);
   for (const b of bulbs) setWorld?.lights[b.world]?.push(b.light);
   const tvLights = tvScreens.map(tvLight);
   for (const l of tvLights) setWorld?.lights[TV.room]?.push(l);
@@ -1057,6 +1085,7 @@ async function start() {
     player.eyeTarget = Math.min(player.eyeTarget, player.maxEye);
     player.getEye(prevEye);
     player.update(dt);
+    reverb.set(reverbSpace(portals.world, player.getEye(eye)));
     if (sfx) {
       // Horizontal speed this frame, before any portal moves the player.
       const speed = Math.hypot(player.getEye(eye).x - prevEye.x, eye.z - prevEye.z) / dt;
@@ -1089,7 +1118,6 @@ async function start() {
     for (const v of videos) v.update(dt, portals.world === v.world);
     for (const h of tvHiss) h.update(portals.world === TV.room);
     sfx?.setDrone(landed && portals.world === 'start');
-    sfx?.setReverb(portals.world === 'start');
     probeAge += dt;
     if (cubeProbe && portals.world === GALLERY.world && probeAge > CUBE_PROBE.every) updateCubeProbe();
     renderer.shadowMap.needsUpdate = true;
@@ -1123,7 +1151,7 @@ async function start() {
     renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
   });
 
-  if (import.meta.env.DEV) window.__mt = { cubeProbe, THREE, scene, camera, player, portals, renderer, ao, bloom, movies, intro: () => intro, keypads: () => keypads, setWorld: (w) => setWorld?.(w), sfx };
+  if (import.meta.env.DEV) window.__mt = { cubeProbe, THREE, scene, camera, player, portals, renderer, ao, bloom, movies, intro: () => intro, keypads: () => keypads, setWorld: (w) => setWorld?.(w), sfx, reverb };
 }
 
 // Compiles every shader and allocates every render target the game can need while still

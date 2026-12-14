@@ -50,13 +50,12 @@ const TICK = { volume: 0.12, ref: 30 }; // the ticks, heard from the screens (m:
 // motor (its start and wind-down, the clicks cut, crossfaded in the middle), heard from the
 // middle of the rail, and the cloth drawing (slowed, so lower), heard from each curtain's
 // leading edge as it moves, the right one `offset` s further into the clip so the pair
-// don't comb. Both also feed the cinema's REVERB.
+// don't comb. Both also feed the reverb (see reverb.js). The motor is well under the cloth.
+// Full `volume` within `ref` m, falling off beyond.
 const CURTAIN_SOUND = {
-  motor: { file: 'curtain-motor.m4a', volume: 0.5, ref: 20 },
-  draw: { file: 'curtain-draw.m4a', volume: 0.4, ref: 20, offset: 0.15 },
+  motor: { file: 'curtain-motor.m4a', volume: 0.03, ref: 5 },
+  draw: { file: 'curtain-draw.m4a', volume: 0.15, ref: 5, offset: 0.15 },
 };
-// A made-up impulse for the cinema (see roomImpulse): big, soft walls, a dark tail.
-const REVERB = { rt60: 2.4, preDelay: 0.035, wet: 0.5, dark: 0.85 };
 // The screens' bloom (see bloom.js) comes off a copy of them in this colour, seen only by the
 // bloom: they're so big and bright their bloom would fog the whole room.
 const HALO = 0x5a6070; // (just over the bloom's threshold: any dimmer and it doesn't bloom at all)
@@ -82,7 +81,8 @@ const PILE = 256;
 const PILE_REPEAT = 32; // per curtain height: a tile about 17 cm
 const PILE_DEPTH = 1.5; // the grain's normal map strength
 
-export async function addMovie(level, world, listener) {
+// `reverb`: the Reverb (reverb.js) the curtains' sounds feed.
+export async function addMovie(level, world, listener, reverb) {
   const { root } = level;
   const screen = root.getObjectByName('CardMovie');
   const curtain = root.getObjectByName('Curtains');
@@ -98,16 +98,6 @@ export async function addMovie(level, world, listener) {
   const [motorBuffer, drawBuffer] = listener
     ? await Promise.all([CURTAIN_SOUND.motor, CURTAIN_SOUND.draw].map((c) => loader.loadAsync(`/audio/${c.file}`).catch(() => null)))
     : [];
-  // The room: everything the curtains make feeds this as well.
-  let reverb = null;
-  if (listener) {
-    const ctx = listener.context;
-    reverb = ctx.createConvolver();
-    reverb.buffer = roomImpulse(ctx);
-    const wet = ctx.createGain();
-    wet.gain.value = REVERB.wet;
-    reverb.connect(wet).connect(listener.getInput());
-  }
   RectAreaLightUniformsLib.init();
 
   // Axes as in screens.js: `front` out of the screen (its thin horizontal axis, towards the
@@ -551,7 +541,7 @@ export async function addMovie(level, world, listener) {
       if (!buffer) return;
       const sound = new THREE.PositionalAudio(listener).setBuffer(buffer).setRefDistance(ref).setVolume(volume);
       sound.offset = offset;
-      sound.getOutput().connect(reverb);
+      if (reverb) sound.getOutput().connect(reverb.input);
       sound.onEnded = () => {
         sound.isPlaying = false;
         sound.removeFromParent();
@@ -622,36 +612,6 @@ export async function addMovie(level, world, listener) {
       }
     },
   };
-}
-
-// A made-up impulse response for the cinema: a big room with soft walls (seats, carpet,
-// velvet), so after a short pre-delay a few early reflections, then a dense tail dying away
-// over REVERB.rt60 s and darkening fast (the soft surfaces take the highs). Each channel gets
-// its own noise so it's wide.
-function roomImpulse(ctx) {
-  const { rt60, preDelay, dark } = REVERB;
-  const rate = ctx.sampleRate;
-  const length = Math.ceil(rate * rt60 * 1.1);
-  const buffer = ctx.createBuffer(2, length, rate);
-  const decay = Math.log(1000) / rt60;
-  const start = Math.round(rate * preDelay);
-  for (let c = 0; c < 2; c++) {
-    const data = buffer.getChannelData(c);
-    let lp = 0;
-    for (let i = start; i < length; i++) {
-      const t = (i - start) / rate;
-      const k = 0.4 + (dark - 0.4) * Math.min(t / (rt60 * 0.5), 1); // one-pole smoothing, more as it goes
-      lp += (1 - k) * (Math.random() * 2 - 1 - lp);
-      data[i] = lp * Math.exp(-decay * t) * (1 - Math.exp(-t / 0.02)); // swelling in over the first 20 ms
-    }
-    for (let n = 0; n < 6; n++) {
-      const i = start + Math.round(rate * (0.008 + Math.random() * 0.07));
-      data[i] += (Math.random() < 0.5 ? -1 : 1) * 0.25 * (1 - n / 6);
-    }
-    const fade = Math.round(rate * 0.1);
-    for (let i = 0; i < fade; i++) data[length - 1 - i] *= i / fade;
-  }
-  return buffer;
 }
 
 // The text and the halo lie a hair in front of the screen, but from the seats (40–90 m off)

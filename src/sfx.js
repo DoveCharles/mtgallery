@@ -7,8 +7,7 @@ import * as THREE from 'three';
 // Sounds still loading when they are due are skipped (or, given `late`, played as soon as
 // they arrive, from where they would be by then), as are any due before the first click or
 // key has started the audio context, unless that click or key is what made them due.
-// While you're in the starting area every one-shot also feeds a reverb (see corridorImpulse)
-// for its narrow concrete corridor.
+// Every one-shot also feeds the reverb (see reverb.js), so it sounds like the space you're in.
 
 const FILES = {
   drop: 'drop.m4a',
@@ -38,8 +37,6 @@ const DROP = { volume: 4, shelf: { frequency: 160, gain: 12 }, sub: { frequency:
 const STEP_INTERVAL = 0.6; // seconds, at walking speed
 const STEP_PITCH = [1.05, 2];
 const STEP_VOLUME = 0.4;
-const REVERB_WET = 0.45;
-const REVERB_FADE = 0.3; // seconds, going between the corridor and a room
 
 export class Sfx {
   buffers = {};
@@ -49,15 +46,10 @@ export class Sfx {
   stepTimer = 0;
   lastStep = -1;
 
-  constructor(listener) {
+  // `reverb`: the Reverb (reverb.js) the sounds feed.
+  constructor(listener, reverb) {
     this.listener = listener;
-    const ctx = listener.context;
-    this.reverb = ctx.createConvolver();
-    this.reverb.buffer = corridorImpulse(ctx);
-    this.wet = ctx.createGain();
-    this.wet.gain.value = 0;
-    this.reverb.connect(this.wet).connect(listener.getInput());
-    this.reverbOn = false;
+    this.reverb = reverb;
     const loader = new THREE.AudioLoader();
     for (const [name, file] of Object.entries(FILES)) {
       this.loading[name] = loader.loadAsync(`/audio/${file}`).then(
@@ -98,7 +90,7 @@ export class Sfx {
       sound.setRefDistance(refDistance);
       at.add(sound);
     }
-    sound.getOutput().connect(this.reverb);
+    sound.getOutput().connect(this.reverb.input);
     sound.onEnded = () => {
       sound.isPlaying = false;
       sound.removeFromParent();
@@ -131,17 +123,6 @@ export class Sfx {
     while (i === this.lastStep);
     this.lastStep = i;
     this.play(STEPS[i], { volume: STEP_VOLUME, rate: THREE.MathUtils.randFloat(...STEP_PITCH) });
-  }
-
-  // The corridor's reverb, on while you're in the starting area. Call every frame.
-  setReverb(on) {
-    if (on === this.reverbOn) return;
-    this.reverbOn = on;
-    const gain = this.wet.gain;
-    const now = this.listener.context.currentTime;
-    gain.cancelScheduledValues(now);
-    gain.setValueAtTime(gain.value, now);
-    gain.linearRampToValueAtTime(on ? REVERB_WET : 0, now + REVERB_FADE);
   }
 
   // The drone loops while `on`, fading in and out. Call every frame.
@@ -197,50 +178,4 @@ function audibleRange(buffer, threshold = 1e-4) {
   while (a < b && Math.abs(data[a]) < threshold) a++;
   while (b > a && Math.abs(data[b]) < threshold) b--;
   return [a / buffer.sampleRate, (b + 1) / buffer.sampleRate];
-}
-
-// A made-up impulse response for a long, narrow concrete corridor: a short pre-delay, a
-// flutter echo between the close side walls, a slap back off the far ends, and a dense
-// tail that dies away over RT60 seconds and darkens as it goes (hard concrete loses the
-// highs slowly, so it stays fairly bright). Each channel gets its own noise and timings
-// so the tail is wide.
-const RT60 = 1.6; // seconds
-const CORRIDOR_WIDTH = 3; // metres, wall to wall (measured in the level)
-const CORRIDOR_LENGTH = 18;
-const SOUND_SPEED = 343;
-function corridorImpulse(ctx) {
-  const rate = ctx.sampleRate;
-  const length = Math.ceil(rate * RT60 * 1.2);
-  const buffer = ctx.createBuffer(2, length, rate);
-  const decay = Math.log(1000) / RT60; // -60 dB over RT60
-  const preDelay = Math.round(rate * 0.006);
-  for (let c = 0; c < 2; c++) {
-    const data = buffer.getChannelData(c);
-    // Diffuse tail, low-passed more and more as it decays.
-    let lp = 0;
-    for (let i = preDelay; i < length; i++) {
-      const t = (i - preDelay) / rate;
-      const k = 0.25 + 0.6 * Math.min(t / RT60, 1); // one-pole smoothing, 0 = none
-      lp += (1 - k) * ((Math.random() * 2 - 1) - lp);
-      data[i] = lp * Math.exp(-decay * t) * 0.5;
-    }
-    // Flutter: the sound bouncing between the side walls, a little off-beat per channel.
-    const flutter = (2 * CORRIDOR_WIDTH) / SOUND_SPEED;
-    for (let n = 1, t = flutter * (c ? 0.55 : 0.5); t < RT60 * 0.6; n++, t += flutter * (1 + (Math.random() - 0.5) * 0.08)) {
-      const i = preDelay + Math.round(t * rate);
-      data[i] += (n % 2 ? 0.7 : 0.5) * Math.exp(-decay * 1.6 * t);
-    }
-    // Slap back off the corridor's ends.
-    for (const [d, g] of [[CORRIDOR_LENGTH * 0.9, 0.35], [CORRIDOR_LENGTH * 1.8, 0.18]]) {
-      const i = preDelay + Math.round((d / SOUND_SPEED) * rate * (c ? 1.03 : 1));
-      if (i < length) data[i] += g;
-    }
-  }
-  // Fade the very end to nothing.
-  for (let c = 0; c < 2; c++) {
-    const data = buffer.getChannelData(c);
-    const fade = Math.round(rate * 0.1);
-    for (let i = 0; i < fade; i++) data[length - 1 - i] *= i / fade;
-  }
-  return buffer;
 }

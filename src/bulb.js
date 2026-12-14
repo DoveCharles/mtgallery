@@ -88,7 +88,8 @@ function glassMaterial(old, envMap) {
   return m;
 }
 
-export async function addFlickeringBulb(level, listener, world, envMap, { dark = 1 } = {}) {
+// `reverb`: the Reverb (reverb.js) its buzz and clinks feed.
+export async function addFlickeringBulb(level, listener, world, envMap, { dark = 1, reverb = null } = {}) {
   const bulb = level.root.getObjectByName('Lightbulb');
   const filament = bulb?.getObjectByName('Filament');
   if (!filament) return null;
@@ -139,6 +140,7 @@ export async function addFlickeringBulb(level, listener, world, envMap, { dark =
     s.setMaxDistance(range);
     s.position.copy(center);
     if (buffer) s.setBuffer(buffer);
+    if (reverb) s.getOutput().connect(reverb.input);
     group.add(s);
     return s;
   };
