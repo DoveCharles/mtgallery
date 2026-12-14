@@ -23,7 +23,7 @@ const MAX_LINES = 4;
 // each in the middle of an equal share of it. Either way their middles are `centre` m above the
 // floor.
 export function addGlassCards(root, config, shadeFrom) {
-  const { texts, layout = 'grid', card, gap, sheet, standOff, centre, from, toward, ior, pass, edge, edgeGlow, clear, frost } = config;
+  const { texts, layout = 'grid', card, gap, sheet, standOff, standoffs, centre, from, toward, ior, pass, edge, edgeGlow, clear, frost } = config;
   const columns = layout === 'line' ? texts.length : config.columns;
   const roomMesh = root.getObjectByName('Room');
   if (!roomMesh) return null;
@@ -104,6 +104,29 @@ export function addGlassCards(root, config, shadeFrom) {
     mesh.name = `GlassCard${i + 1}`;
     group.add(mesh);
   });
+  // Each card's standoffs: a stainless barrel in each corner from the wall to the glass's back,
+  // and a cap screwed into it through the glass on the front.
+  const so = standoffs;
+  const steel = shaded(new THREE.MeshStandardMaterial({ color: so.colour, metalness: so.metalness, roughness: so.roughness }));
+  const turn = new THREE.Matrix4().makeRotationX(Math.PI / 2); // cylinders run along y: to z
+  const barrelGeometry = new THREE.CylinderGeometry(so.radius, so.radius, standOff, 24).applyMatrix4(turn);
+  const [capH, capBevel] = so.cap;
+  const capGeometry = new THREE.CylinderGeometry(so.radius - capBevel, so.radius, capH, 24).applyMatrix4(turn);
+  const barrels = new THREE.InstancedMesh(barrelGeometry, steel, spots.length * 4);
+  const caps = new THREE.InstancedMesh(capGeometry, steel, spots.length * 4);
+  barrels.name = 'StandoffBarrels';
+  caps.name = 'StandoffCaps';
+  const at = new THREE.Matrix4();
+  spots.forEach((p, i) => {
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy], j) => {
+      const x = p.x + sx * (w / 2 - so.inset);
+      const y = p.y + sy * (h / 2 - so.inset);
+      barrels.setMatrixAt(i * 4 + j, at.makeTranslation(x, y, -(sheet + standOff) / 2));
+      caps.setMatrixAt(i * 4 + j, at.makeTranslation(x, y, (sheet + capH) / 2));
+    });
+  });
+  for (const m of [barrels, caps]) m.receiveShadow = true;
+  group.add(barrels, caps);
   root.parent.add(group);
   group.updateMatrixWorld(true);
 
@@ -112,7 +135,7 @@ export function addGlassCards(root, config, shadeFrom) {
   const rect = (cx, cy, hw, hh) => [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => group.localToWorld(new THREE.Vector3(cx + x, cy + y, z)));
   const wallRect = (margin) => rect(0, 0, (columns * w + (columns - 1) * gap) / 2 + margin, (rows * h + (rows - 1) * gap) / 2 + margin);
   const cardRects = (margin) => spots.map((p) => rect(p.x, p.y, w / 2 + margin, h / 2 + margin));
-  return { group, meshes: group.children, materials: [front, back, cut], wallRect, cardRects, normal };
+  return { group, meshes: group.children.filter((o) => o !== barrels && o !== caps), materials: [front, back, cut, steel], wallRect, cardRects, normal };
 }
 
 // The cards' frosting: each card's text in its cell, centred, all at one size (the largest at
