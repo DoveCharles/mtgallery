@@ -74,12 +74,7 @@ export function addGlassCards(root, config, shadeFrom) {
     return m;
   };
   // Roughness 1 scaled by the map's green; transmission 1 by its red.
-  // The red channel doubles as height. Clear glass sits high and the frosted
-  // strokes sit low, so their recessed edges catch the spotlights as you move.
-  const front = glass({
-    roughnessMap: map, transmissionMap: map,
-    bumpMap: map, bumpScale: frost.relief,
-  });
+  const front = glass({ roughnessMap: map, transmissionMap: map });
   const back = glass({ roughness: clear.roughness });
   const cut = shaded(new THREE.MeshPhysicalMaterial({ color: edge, metalness: 0, roughness: 0.3, emissive: edge, emissiveIntensity: edgeGlow }));
   // BoxGeometry's faces: ±x, ±y, ±z (the front, +z, towards the room).
@@ -288,7 +283,15 @@ function frostMap(texts, columns, rows, card, clear, frost) {
     const x = (i % columns) * cw + cw / 2;
     const y = Math.floor(i / columns) * ch + ch / 2;
     const lines = wrap(t);
-    lines.forEach((l, j) => ctx.fillText(l, x, y + (j - (lines.length - 1) / 2) * px * LINE));
+    // A thin frosted lip below the cut. Paint the original strokes last so
+    // even hairlines retain the full contrast of the lettering.
+    lines.forEach((line, j) => {
+      const baseline = y + (j - (lines.length - 1) / 2) * px * LINE;
+      ctx.fillStyle = rgb({ transmission: 0.48, roughness: 0.55 });
+      ctx.fillText(line, x, baseline + frost.relief);
+      ctx.fillStyle = rgb(frost);
+      ctx.fillText(line, x, baseline);
+    });
   });
 
   const texture = new THREE.CanvasTexture(canvas); // data, not colour: no sRGB
