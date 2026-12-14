@@ -89,8 +89,8 @@ const SHADE = { 'room5555-left': { under: 'Ceiling', light: 0.06 }, 'room5555-ri
 const GALLERY = {
   world: 'room5555-right',
   plinth: { objects: ['Plinth', 'Cube'], square: 1.8, intensity: 40 },
-  frames: { objects: ['WaxFrame', 'WaxFrame001'], margin: 0.3, out: 2.5, intensity: 70, near: 2.5, far: 11, ease: 1.5 },
-  covers: { material: 'WaxCover', reveal: 4.5, hide: 5, fade: 2.5 },
+  frames: { objects: ['WaxFrame', 'WaxFrame001'], margin: 0.3, out: 2.5, intensity: 70, near: 5, far: 11, ease: 1.5 },
+  covers: { material: 'WaxCover', reveal: 2.5, hide: 3, fade: 2.5 },
   eye: { near: 2.5, far: 5 },
   hang: 1.8, // m, the player's eyeHeight
 };
