@@ -13,7 +13,13 @@ import * as THREE from 'three';
 // turns up low on a side face, which can't see it).
 // `cover`: meshes the probe can't see through as the player does (portals: it would see this
 // world's sky behind them, not the world they lead to), drawn flat in `coverColour` instead ([r, g, b], linear: above 1 for a sunlit view).
-export function reflectionProbe(object, { size = 128, near = 0.05, far = 60, intensity = 1, cap = Infinity, hide = [], cover = [], coverColour = [1, 1, 1], room = null } = {}) {
+// `through`: { portals, setWorld, world } to see the real view through the doorways instead (portals
+// at least `minArea` m² wide, see portals.js): the world beyond each one is photographed too, at each
+// update (`size` px a face: it's only a small part of the probe's photo), from the probe's centre
+// carried through it, and the doorway's
+// screen shows that photo, looked up in the direction from the centre, as if it were an opening.
+// `world` is the probe's own, restored after. Other portals stay flat `coverColour`.
+export function reflectionProbe(object, { size = 128, near = 0.05, far = 60, intensity = 1, cap = Infinity, hide = [], cover = [], coverColour = [1, 1, 1], room = null, through = null } = {}) {
   const box = new THREE.Box3().setFromObject(object);
   const centre = box.getCenter(new THREE.Vector3());
   const walls = room?.isBox3 ? room : room && measureRoom(room, centre, [object, ...hide, ...cover]);
@@ -52,6 +58,8 @@ export function reflectionProbe(object, { size = 128, near = 0.05, far = 60, int
   const coverMaterial = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   coverMaterial.color.setRGB(...coverColour);
 
+  const doors = through ? doorViews(through, centre, near, far) : [];
+
   let pmrem = null;
   let envTarget = null;
   const materials = [];
@@ -67,10 +75,11 @@ export function reflectionProbe(object, { size = 128, near = 0.05, far = 60, int
 
   const update = (renderer, scene) => {
     pmrem ??= new THREE.PMREMGenerator(renderer);
+    for (const d of doors) d.update(renderer, scene, cover, coverMaterial);
     const shown = [object, ...hide].map((o) => [o, o.visible]);
     for (const [o] of shown) o.visible = false;
     const covered = cover.map((o) => [o, o.visible, o.material]);
-    for (const [o] of covered) Object.assign(o, { visible: true, material: coverMaterial });
+    for (const [o] of covered) Object.assign(o, { visible: true, material: doors.find((d) => d.showing(o))?.material ?? coverMaterial });
     const planes = renderer.clippingPlanes;
     renderer.clippingPlanes = [];
     renderer.shadowMap.needsUpdate = true;
@@ -93,6 +102,59 @@ export function reflectionProbe(object, { size = 128, near = 0.05, far = 60, int
   };
   const probe = { update, materials, centre, cap, coverMaterial, walls };
   return probe;
+}
+
+// The view through each of `portals` in `world` that's linked and big enough (see reflectionProbe's
+// `through`): a cube photo of the far side, from `centre` carried through the portal, its near side
+// clipped away as the portal's own view does (portals.js), and a material for the portal's screen
+// that shows it in the direction from `centre`.
+function doorViews({ portals, setWorld, world, size = 256, minArea = 1 }, centre, near, far) {
+  return portals
+    .filter((p) => p.world === world && p.width * p.height >= minArea)
+    .map((portal) => {
+      const target = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+      const camera = new THREE.CubeCamera(near, far, target);
+      const turn = new THREE.Matrix3();
+      const material = new THREE.ShaderMaterial({
+        uniforms: { beyond: { value: target.texture }, turn: { value: turn }, centre: { value: centre } },
+        vertexShader: /* glsl */ `
+          varying vec3 vWorld;
+          void main() {
+            vec4 world = modelMatrix * vec4(position, 1.0);
+            vWorld = world.xyz;
+            gl_Position = projectionMatrix * viewMatrix * world;
+          }`,
+        fragmentShader: /* glsl */ `
+          uniform samplerCube beyond;
+          uniform mat3 turn;
+          uniform vec3 centre;
+          varying vec3 vWorld;
+          void main() {
+            gl_FragColor = vec4(textureCube(beyond, turn * normalize(vWorld - centre)).rgb, 1.0);
+          }`,
+        side: THREE.DoubleSide,
+      });
+      let live = false;
+      const update = (renderer, scene, screens, flat) => {
+        const exit = portal.linked;
+        live = !!exit;
+        if (!live) return;
+        turn.setFromMatrix4(portal.toLinked);
+        camera.position.copy(centre).applyMatrix4(portal.toLinked);
+        camera.updateMatrixWorld();
+        // Other portals flat, as in the probe's own photo; the exit is on the clipping plane.
+        const covered = screens.map((o) => [o, o.visible, o.material]);
+        for (const [o] of covered) Object.assign(o, { visible: o !== exit.screen, material: flat });
+        const planes = renderer.clippingPlanes;
+        renderer.clippingPlanes = [exit.plane];
+        setWorld(exit.world);
+        camera.update(renderer, scene);
+        setWorld(world);
+        renderer.clippingPlanes = planes;
+        for (const [o, v, m] of covered) Object.assign(o, { visible: v, material: m });
+      };
+      return { update, material, showing: (screen) => live && screen === portal.screen };
+    });
 }
 
 // A flat screen (a quad, e.g. the video wall) reflected live in `material`, per pixel: its
