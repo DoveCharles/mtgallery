@@ -572,12 +572,12 @@ export async function addMovie(level, world, listener, reverb) {
   // The curtains' sounds, from where they are in the room, one play through as they open (or
   // close). Any still going are stopped first.
   const sounds = new Set();
-  const curtainSounds = () => {
+  const curtainSounds = (gain = 1) => {
     for (const sound of sounds) sound.stop();
     if (!listener || listener.context.state !== 'running') return;
     const play = (buffer, at, { volume, ref }, offset = 0) => {
       if (!buffer) return;
-      const sound = new THREE.PositionalAudio(listener).setBuffer(buffer).setRefDistance(ref).setVolume(volume);
+      const sound = new THREE.PositionalAudio(listener).setBuffer(buffer).setRefDistance(ref).setVolume(volume * gain);
       sound.offset = offset;
       if (reverb) sound.getOutput().connect(reverb.input);
       sound.onEnded = () => {
@@ -720,7 +720,7 @@ export async function addMovie(level, world, listener, reverb) {
         seatedFor += dt;
         if (seatedFor >= SETTLE && openDir !== 1) {
           openDir = 1;
-          if (opened === 0) curtainSounds();
+          if (opened === 0) curtainSounds(0.5);
         }
       } else if (walk === 'out') {
         // Back along your footsteps (no slowing between them) until you're in the foyer, or
