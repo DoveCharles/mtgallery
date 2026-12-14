@@ -107,7 +107,7 @@ export function addGlassCards(root, config, shadeFrom) {
   // Each card's standoffs: a stainless barrel in each corner from the wall to the glass's back,
   // and a cap screwed into it through the glass on the front.
   const so = standoffs;
-  const steel = shaded(new THREE.MeshStandardMaterial({ color: so.colour, metalness: so.metalness, roughness: so.roughness }));
+  const steel = shaded(new THREE.MeshStandardMaterial({ color: so.colour, metalness: so.metalness, roughness: so.roughness, emissive: so.colour, emissiveIntensity: so.sheen ?? 0 }));
   const turn = new THREE.Matrix4().makeRotationX(Math.PI / 2); // cylinders run along y: to z
   const barrelGeometry = new THREE.CylinderGeometry(so.radius, so.radius, standOff, 24).applyMatrix4(turn);
   const [capH, capBevel] = so.cap;
