@@ -186,11 +186,11 @@ const GLASS_CARDS = {
   from: [-55, 1.6, -15.8],
   toward: [-1, 0, 0],
   ior: 1.52,
-  pass: [0.91, 0.925, 0.92],
+  pass: [0.94, 0.95, 0.945],
   edge: 0xd2e8e2,
   edgeGlow: 0.015,
   clear: { transmission: 1, roughness: 0.03 },
-  frost: { transmission: 0.35, roughness: 0.65 },
+  frost: { transmission: 0.12, roughness: 0.7 },
   spot: { margin: 0.4, out: 3, intensity: 60 },
 };
 

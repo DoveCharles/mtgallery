@@ -1,0 +1,146 @@
+import * as THREE from 'three';
+
+// The glass cards (see GLASS_CARDS in main.js): a grid of sheets of low-iron (Optiwhite) glass
+// hung just off a wall, each with its text frosted (acid-etched) into its front face. The sheet
+// is clear glass (real transmission: you see the wall through it); the letters are the same
+// glass gone rough and milky, so they blur what's behind and scatter the light that falls on
+// them, reading pale against the wall.
+//
+// One texture does all the cards' letters: each card's front face is mapped onto its own cell.
+// Its red channel is the transmission (clear glass lets through everything, the frosting less:
+// the rest is scattered, white) and its green the roughness (three reads transmissionMap's red
+// and roughnessMap's green), so one canvas is both maps.
+
+const FONT = 'Georgia, "Times New Roman", serif';
+const CELL = [640, 448]; // texture px per card (its width and height, about the card's aspect)
+const MARGIN = 0.09; // of the card's width, kept clear of text all round
+const LINE = 1.22; // line height, in ems
+const MAX_LINES = 4;
+
+// `wall`: where on it (room-local, metres) a ray from `from` along `toward` first meets it
+// (the grid's centre is there, at `centre` m above the floor) and which way it faces.
+export function addGlassCards(root, config, shadeFrom) {
+  const { texts, columns, card, gap, sheet, standOff, centre, from, toward, ior, pass, edge, edgeGlow, clear, frost } = config;
+  const roomMesh = root.getObjectByName('Room');
+  if (!roomMesh) return null;
+  root.updateMatrixWorld(true);
+
+  // Find the wall: the first face of the room the ray meets.
+  const origin = root.localToWorld(new THREE.Vector3(...from));
+  const dir = new THREE.Vector3(...toward).transformDirection(root.matrixWorld);
+  const hit = new THREE.Raycaster(origin, dir).intersectObject(roomMesh, true)[0];
+  if (!hit) return null;
+  const normal = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+  if (normal.dot(dir) > 0) normal.negate(); // towards the room
+  normal.y = 0;
+  normal.normalize();
+  const floorY = root.localToWorld(new THREE.Vector3()).y;
+
+  // The grid's frame: +z out of the wall, +x to the right as you face it.
+  const up = new THREE.Vector3(0, 1, 0);
+  const right = up.clone().cross(normal);
+  const group = new THREE.Group();
+  group.name = 'GlassCards';
+  group.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal));
+  group.position.copy(hit.point).setY(floorY + centre).addScaledVector(normal, standOff + sheet / 2);
+
+  const rows = Math.ceil(texts.length / columns);
+  const map = frostMap(texts, columns, rows, card, clear, frost);
+
+  const shaded = (m) => Object.assign(m, { onBeforeCompile: shadeFrom?.onBeforeCompile, customProgramCacheKey: shadeFrom?.customProgramCacheKey });
+  const glass = (extra) => {
+    const m = shaded(new THREE.MeshPhysicalMaterial({ metalness: 0, roughness: 1, transmission: 1, thickness: 0, ior, specularIntensity: 1, ...extra }));
+    m.color.setRGB(...pass, THREE.LinearSRGBColorSpace);
+    return m;
+  };
+  // Roughness 1 scaled by the map's green; transmission 1 by its red.
+  const front = glass({ roughnessMap: map, transmissionMap: map });
+  const back = glass({ roughness: clear.roughness });
+  const cut = shaded(new THREE.MeshPhysicalMaterial({ color: edge, metalness: 0, roughness: 0.3, emissive: edge, emissiveIntensity: edgeGlow }));
+  // BoxGeometry's faces: ±x, ±y, ±z (the front, +z, towards the room).
+  const materials = [cut, cut, cut, cut, front, back];
+
+  const [w, h] = card;
+  texts.forEach((_, i) => {
+    const col = i % columns;
+    const row = Math.floor(i / columns);
+    const geometry = new THREE.BoxGeometry(w, h, sheet);
+    // The front face's corners onto this card's cell (the canvas's top is v = 1).
+    const uv = geometry.attributes.uv;
+    const { start, count } = geometry.groups[4];
+    const index = geometry.index;
+    const done = new Set();
+    for (let k = start; k < start + count; k++) {
+      const v = index.getX(k);
+      if (done.has(v)) continue;
+      done.add(v);
+      uv.setXY(v, (col + uv.getX(v)) / columns, 1 - (row + 1 - uv.getY(v)) / rows);
+    }
+    const mesh = new THREE.Mesh(geometry, materials);
+    mesh.position.set((col - (columns - 1) / 2) * (w + gap), ((rows - 1) / 2 - row) * (h + gap), 0);
+    mesh.receiveShadow = true;
+    mesh.name = `GlassCard${i + 1}`;
+    group.add(mesh);
+  });
+  root.parent.add(group);
+  group.updateMatrixWorld(true);
+
+  // The wall behind the grid, `margin` m round it, for a light to fall on.
+  const wallRect = (margin) => {
+    const hw = ((columns * w + (columns - 1) * gap) / 2) + margin;
+    const hh = ((rows * h + (rows - 1) * gap) / 2) + margin;
+    const z = -(standOff + sheet / 2);
+    return [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]].map(([x, y]) => group.localToWorld(new THREE.Vector3(x, y, z)));
+  };
+  return { group, meshes: group.children, materials: [front, back, cut], wallRect, normal };
+}
+
+// The cards' frosting: each card's text in its cell, centred, all at one size (the largest at
+// which every card fits in MAX_LINES lines inside its margins).
+function frostMap(texts, columns, rows, card, clear, frost) {
+  const [cw, ch] = CELL;
+  const canvas = Object.assign(document.createElement('canvas'), { width: cw * columns, height: ch * rows });
+  const ctx = canvas.getContext('2d');
+  const maxW = cw * (1 - 2 * MARGIN);
+  const maxH = ch - 2 * cw * MARGIN;
+
+  const wrap = (text) => {
+    const lines = [];
+    let line = '';
+    for (const word of text.split(/\s+/)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > maxW) (lines.push(line), (line = word));
+      else line = next;
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+  const fits = (px) => {
+    ctx.font = `${px}px ${FONT}`;
+    return texts.every((t) => {
+      const lines = wrap(t);
+      return lines.length <= MAX_LINES && lines.length * px * LINE <= maxH && lines.every((l) => ctx.measureText(l).width <= maxW);
+    });
+  };
+  let px = Math.round(ch * 0.2);
+  while (px > 8 && !fits(px)) px--;
+
+  // Red: transmission, green: roughness.
+  const rgb = ({ transmission, roughness }) => `rgb(${Math.round(transmission * 255)}, ${Math.round(roughness * 255)}, 0)`;
+  ctx.fillStyle = rgb(clear);
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.font = `${px}px ${FONT}`;
+  ctx.fillStyle = rgb(frost);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  texts.forEach((t, i) => {
+    const x = (i % columns) * cw + cw / 2;
+    const y = Math.floor(i / columns) * ch + ch / 2;
+    const lines = wrap(t);
+    lines.forEach((l, j) => ctx.fillText(l, x, y + (j - (lines.length - 1) / 2) * px * LINE));
+  });
+
+  const texture = new THREE.CanvasTexture(canvas); // data, not colour: no sRGB
+  texture.anisotropy = 8;
+  return texture;
+}
