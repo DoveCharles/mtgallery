@@ -548,6 +548,7 @@ function glassPlinth(plinth) {
     const size = hi.clone().sub(lo);
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(size.x, size.y, size.z), materials);
     mesh.position.copy(lo).add(hi).multiplyScalar(0.5);
+    mesh.receiveShadow = true; // in the ceiling's shadow, like the room: else the sun lights it through the roof
     group.add(mesh);
   };
   const sheet = (lo, hi, axis) => {
