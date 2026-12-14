@@ -75,6 +75,20 @@ export function addGlassCards(root, config, shadeFrom) {
   };
   // Roughness 1 scaled by the map's green; transmission 1 by its red.
   const front = glass({ roughnessMap: map, transmissionMap: map });
+  // Shade the cut after transmission so the dark edge stays visible against
+  // the lit wall. Blue is neutral on clear glass and the flat frosted floor.
+  const shade = front.onBeforeCompile;
+  const shadeKey = front.customProgramCacheKey?.() ?? '';
+  front.customProgramCacheKey = () => shadeKey + '+engraved';
+  front.onBeforeCompile = (shader, renderer) => {
+    shade?.call(front, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      float bevel = (texture2D(roughnessMap, vRoughnessMapUv).b * 255.0 - 128.0) / 127.0;
+      outgoingLight *= 1.0 + 0.72 * bevel;
+      outgoingLight += vec3(0.26) * max(bevel, 0.0);
+      #include <opaque_fragment>
+    `);
+  };
   const back = glass({ roughness: clear.roughness });
   const cut = shaded(new THREE.MeshPhysicalMaterial({ color: edge, metalness: 0, roughness: 0.3, emissive: edge, emissiveIntensity: edgeGlow }));
   // BoxGeometry's faces: ±x, ±y, ±z (the front, +z, towards the room).
@@ -142,7 +156,7 @@ export function addGlassCards(root, config, shadeFrom) {
   const wallRect = (margin) => rect(0, 0, (columns * w + (columns - 1) * gap) / 2 + margin, (rows * h + (rows - 1) * gap) / 2 + margin);
   const cardRects = (margin) => spots.map((p) => rect(p.x, p.y, w / 2 + margin, h / 2 + margin));
   const meshes = group.children.filter((o) => o !== barrels && o !== caps && o !== threads);
-  if (layout === 'line') meshes.push(addCardFixtures(group, roomMesh, spots, config.spot.out + z));
+  if (layout === 'line') meshes.push(addCardFixtures(group, roomMesh, spots, config.spot.out + 1 + z));
 
   // Each card's shadow on the wall, from its light (`lights[i]`, world): drawn, not a shadow map
   // (that would take the clear glass for solid, and at a spot this wide be a blur). The light
@@ -271,8 +285,8 @@ function frostMap(texts, columns, rows, card, clear, frost) {
   let px = Math.round(ch * 0.2);
   while (px > 8 && !fits(px)) px--;
 
-  // Red: transmission, green: roughness.
-  const rgb = ({ transmission, roughness }) => `rgb(${Math.round(transmission * 255)}, ${Math.round(roughness * 255)}, 0)`;
+  // Red: transmission, green: roughness, blue: signed bevel lighting.
+  const rgb = ({ transmission, roughness }) => `rgb(${Math.round(transmission * 255)}, ${Math.round(roughness * 255)}, 128)`;
   ctx.fillStyle = rgb(clear);
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.font = `${px}px ${FONT}`;
@@ -283,16 +297,20 @@ function frostMap(texts, columns, rows, card, clear, frost) {
     const x = (i % columns) * cw + cw / 2;
     const y = Math.floor(i / columns) * ch + ch / 2;
     const lines = wrap(t);
-    // A thin frosted lip below the cut. Paint the original strokes last so
-    // even hairlines retain the full contrast of the lettering.
-    lines.forEach((line, j) => {
-      const baseline = y + (j - (lines.length - 1) / 2) * px * LINE;
-      ctx.fillStyle = rgb({ transmission: 0.48, roughness: 0.55 });
-      ctx.fillText(line, x, baseline + frost.relief);
-      ctx.fillStyle = rgb(frost);
-      ctx.fillText(line, x, baseline);
-    });
+    lines.forEach((line, j) => ctx.fillText(line, x, y + (j - (lines.length - 1) / 2) * px * LINE));
   });
+
+  // Compare the stroke mask above and below each texel. The upper inner wall
+  // is in shadow and the lower lip catches the ceiling light. Bake this before
+  // mipmapping so it softens with distance. Leave the frost mask untouched.
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const data = pixels.data;
+  const offset = 4 * (Math.round(3 * frost.relief) * canvas.width + 1);
+  const scale = 127 / (255 * (clear.transmission - frost.transmission));
+  for (let i = offset; i < data.length - offset; i += 4) {
+    data[i + 2] = 128 + (data[i + offset] - data[i - offset]) * scale;
+  }
+  ctx.putImageData(pixels, 0, 0);
 
   const texture = new THREE.CanvasTexture(canvas); // data, not colour: no sRGB
   texture.anisotropy = 8;
