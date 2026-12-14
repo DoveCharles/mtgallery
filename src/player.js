@@ -58,11 +58,11 @@ export class Player {
       this.pitch -= e.movementY * this.lookSpeed;
       this.pitch = THREE.MathUtils.clamp(this.pitch, -1.5, 1.5);
     });
-    // Scroll down raises the camera, scroll up lowers it.
-    addEventListener('wheel', (e) => {
-      if (!this.enabled) return;
-      this.eyeTarget = THREE.MathUtils.clamp(this.eyeTarget + e.deltaY * 0.002, this.minEye, this.maxEye);
-    }, { passive: true });
+    // Scroll down raises the camera, scroll up lowers it. (Disabled for now.)
+    // addEventListener('wheel', (e) => {
+    //   if (!this.enabled) return;
+    //   this.eyeTarget = THREE.MathUtils.clamp(this.eyeTarget + e.deltaY * 0.002, this.minEye, this.maxEye);
+    // }, { passive: true });
 
     this.stick = { x: 0, y: 0 }; // on-screen joystick, -1..1 (y up = forward)
     if (matchMedia('(pointer: coarse)').matches) this.initTouch();
@@ -129,10 +129,12 @@ export class Player {
         this.yaw -= dx * this.lookSpeed * 2;
         this.pitch -= dy * this.lookSpeed * 2;
         this.pitch = THREE.MathUtils.clamp(this.pitch, -1.5, 1.5);
-      } else {
-        // Both fingers report their moves, so this totals 0.004 per pixel the pair travels. Dragging up raises the camera.
-        this.eyeTarget = THREE.MathUtils.clamp(this.eyeTarget - dy * 0.002, this.minEye, this.maxEye);
       }
+      // Two-finger drag to raise/lower the camera: disabled for now, along with the scroll wheel.
+      // else {
+      //   // Both fingers report their moves, so this totals 0.004 per pixel the pair travels. Dragging up raises the camera.
+      //   this.eyeTarget = THREE.MathUtils.clamp(this.eyeTarget - dy * 0.002, this.minEye, this.maxEye);
+      // }
     });
     const releaseTouch = (e) => touches.delete(e.pointerId);
     addEventListener('pointerup', releaseTouch);

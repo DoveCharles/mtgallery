@@ -82,14 +82,17 @@ const SHADE = { 'room5555-left': { under: 'Ceiling', light: 0.06 }, 'room5555-ri
 // which comes up from off `far` m from the row (short of the middle of the room, so both are
 // off there) to full at `near` m. The frames' covers (their WaxCover material, see
 // tools/build_room5555.py) fade right away, over `fade` s, once you're within `reveal` m of
-// the row, and come back once you're `hide` m off again. Walking up to a row, the eye eases
-// to the height of its paintings' middles, from none at `far` m off to fully at `near` m.
+// the row, and come back once you're `hide` m off again. Each row is lowered (or raised) so
+// its paintings' middles are `hang` m above the floor, at the player's eye height.
+// (Was: walking up to a row, the eye eased to the height of its paintings' middles, from none
+// at `eye.far` m off to fully at `eye.near` m. Disabled for now; see addGallerySpots.)
 const GALLERY = {
   world: 'room5555-right',
   plinth: { objects: ['Plinth', 'Cube'], square: 1.8, intensity: 40 },
   frames: { objects: ['WaxFrame', 'WaxFrame001'], margin: 0.3, out: 2.5, intensity: 70, near: 2.5, far: 11, ease: 1.5 },
   covers: { material: 'WaxCover', reveal: 4.5, hide: 5, fade: 2.5 },
   eye: { near: 2.5, far: 5 },
+  hang: 1.8, // m, the player's eyeHeight
 };
 // Walls that are pure black (see addVoid in shade.js): in each world, the wall the named screen
 // hangs on, all along under the ceiling (its doorways stay as they are).
@@ -492,7 +495,8 @@ function addGallerySpots(room) {
   const ceiling = new THREE.Box3().setFromObject(room.getObjectByName('Ceiling'));
   const top = ceiling.min.y - 0.05;
   const middle = ceiling.getCenter(new THREE.Vector3());
-  const { plinth, frames, covers, eye: align } = GALLERY;
+  const { plinth, frames, covers, hang } = GALLERY;
+  // const align = GALLERY.eye; // (the eye pull, disabled below)
 
   const stand = new THREE.Box3();
   for (const name of plinth.objects) stand.expandByObject(room.getObjectByName(name));
@@ -504,6 +508,16 @@ function addGallerySpots(room) {
 
   const rows = frames.objects.map((name) => {
     const frame = room.getObjectByName(name);
+    // Lowered so the paintings' middles are at eye height (visual only: the collider was built
+    // at load, but the frames are flat on the wall).
+    const hanging = new THREE.Box3();
+    frame.traverse((o) => o.isMesh && o.material.name === 'WaxPainting' && hanging.expandByObject(o));
+    if (!hanging.isEmpty()) {
+      const at = frame.getWorldPosition(new THREE.Vector3());
+      at.y += floorY + hang - hanging.getCenter(new THREE.Vector3()).y;
+      frame.position.copy(frame.parent.worldToLocal(at));
+      frame.updateMatrixWorld(true);
+    }
     const b = new THREE.Box3().setFromObject(frame).expandByScalar(frames.margin);
     // This row's covers, in a material of their own so they fade apart from the other row's.
     let cover = null;
@@ -537,14 +551,15 @@ function addGallerySpots(room) {
     return { light, x: centre.x, halfWidth: (b.max.x - b.min.x) / 2, z, paintingsY, level: 0, cover, coverMeshes, shown: true };
   });
 
-  // `player`'s eyePull is set to the nearest row's paintings.
+  // `player`'s eyePull was set to the nearest row's paintings (disabled: the paintings are
+  // hung at eye height instead).
   const update = (dt, player) => {
     const eye = player.position;
-    let pull = null;
+    const pull = null;
     for (const row of rows) {
       const d = Math.hypot(Math.max(0, Math.abs(eye.x - row.x) - row.halfWidth), eye.z - row.z);
-      const amount = 1 - THREE.MathUtils.smoothstep(d, align.near, align.far);
-      if (amount > (pull?.amount ?? 0)) pull = { height: row.paintingsY - eye.y, amount };
+      // const amount = 1 - THREE.MathUtils.smoothstep(d, align.near, align.far);
+      // if (amount > (pull?.amount ?? 0)) pull = { height: row.paintingsY - eye.y, amount };
       const goal = 1 - THREE.MathUtils.smoothstep(d, frames.near, frames.far);
       row.level += (goal - row.level) * Math.min(1, dt * frames.ease);
       row.light.userData.intensity = frames.intensity * row.level;
