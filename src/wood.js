@@ -250,7 +250,6 @@ const CHAR = /* glsl */ `
 uniform vec3 charDeep;
 uniform vec3 charBlack;
 uniform vec3 charSheen;
-uniform vec3 charCut;
 uniform float charBoard;
 uniform vec2 charScale;
 uniform float charBump;
@@ -400,8 +399,8 @@ vec4 charBoardAt() {
   vec2 g = n.y > max(n.x, n.z) ? vChar.zx : vec2(vChar.y, n.x > n.z ? vChar.z : vChar.x);
   vec4 c = charAt(g);
 #if CHAR_ARROWS > 0
-  // The arrows cut into the char: a few mm down through it, a dark wall round the edge, and
-  // in the bottom the wood beneath, a burnt brown, smoother, its fibres along the grain.
+  // The arrows burnt deeper into the char: the same scales and cracks, a little sunk and
+  // darker, with a dark edge round them.
   for (int i = 0; i < CHAR_ARROWS; i++) {
     vec3 d = vChar - charArrowAt[i];
     float on = step(0.9, dot(vCharNormal, charArrowOut[i])) * step(abs(dot(d, charArrowOut[i])), 0.05); // its face only
@@ -411,15 +410,10 @@ vec4 charBoardAt() {
     float aa = max(fwidth(sd), 1e-4);
     float inside = (1.0 - smoothstep(-aa, aa, sd)) * on;
     float wall = (1.0 - smoothstep(0.0, 0.004 + aa, abs(sd + 0.002))) * on;
-    float fibre = charNoise(vec3(g.y * 25.0, g.x * 700.0, 3.0));
-    fibre = mix(fibre, 0.5, smoothstep(0.3, 1.0, fwidth(g.x * 700.0)));
-    fibre = mix(fibre, charNoise(vec3(g.y * 8.0, g.x * 160.0, 5.0)), 0.5); // and coarser streaks that still show from a step back
-    vec3 wood = charCut * (0.75 + 0.5 * fibre) * (0.85 + 0.3 * charFbm(vec3(g.y * 6.0, g.x * 20.0, 1.0)));
-    wood *= mix(0.45, 1.0, smoothstep(0.0, 0.018, -sd)); // scorched in from the cut's edges
-    c.rgb = mix(c.rgb, wood, inside);
-    c.rgb = mix(c.rgb, charDeep, wall * 0.85);
-    c.a = mix(c.a, 0.8, inside);
-    charHeight = mix(charHeight, -1.2 + fibre * 0.15, smoothstep(0.002, -0.006, sd) * on);
+    c.rgb *= 1.0 - 0.8 * inside;
+    c.rgb = mix(c.rgb, charDeep * 0.5, wall * 0.8);
+    c.a = mix(c.a, min(1.0, c.a + 0.15), inside); // duller
+    charHeight -= 0.8 * smoothstep(0.002, -0.006, sd) * on;
   }
 #endif
   return c;
@@ -444,7 +438,6 @@ export function charredMaterial({
   scale = new THREE.Vector2(0.07, 0.02), // a scale's size, along the grain and across it
   bump = 0.004,
   lift = 1.45, // all of it brighter, by this (linear)
-  cut = 0x3d2c20, // the wood showing where the char's cut through (the arrows)
   // Arrows engraved in the boards: { centre, normal, along (the way it points), length }, in
   // world space. Each is moved to the middle of the board it's on.
   arrows = [],
@@ -458,7 +451,6 @@ export function charredMaterial({
     charBoard: { value: board },
     charScale: { value: scale },
     charBump: { value: bump },
-    charCut: { value: linear(cut).multiplyScalar(lift) },
     charArrowAt: { value: arrows.map((a) => {
       // The board's across the grain (up the sides, x on top): to the middle of that one.
       const at = a.centre.clone();
