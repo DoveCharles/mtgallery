@@ -132,6 +132,7 @@ const BULB_DARK = { 'room5555-left': 0.2 };
 // at its sides steeply enough to light them too).
 // The spot's lamp spills light round its beam:
 // `spill`, a wider area light facing down from it, so the sides are lit more from above.
+const DEBUG_CARD_SPACING = true;
 const DEBUG_DIORAMA_HEIGHT = false;
 const BULB_ROOM = {
   world: 'room5555-right',
@@ -530,7 +531,7 @@ function tvLight(screen) {
 // points on a surface, in order): the cone just takes them in, and a mask (the light's map,
 // projected as its shadow camera sees) cuts the light to their outline, hard edged. Or, given
 // `shapes` (quadrilaterals, `corners` all their points), to each of theirs.
-function squareSpot(from, corners, { intensity, colour = 0xfff3e2 }, shapes = [corners]) {
+function squareSpot(from, corners, { intensity, colour = 0xfff3e2 }, shapes = [corners], existing) {
   const target = corners.reduce((sum, c) => sum.add(c), new THREE.Vector3()).divideScalar(corners.length);
   const view = new THREE.PerspectiveCamera(); // as three aims the light's shadow camera
   view.position.copy(from);
@@ -542,7 +543,7 @@ function squareSpot(from, corners, { intensity, colour = 0xfff3e2 }, shapes = [c
   };
   const reach = Math.max(...corners.map((c) => project(c).length())) * 1.05; // tan of the cone's angle
   const size = shapes.length > 1 ? 2048 : 512; // small squares in a wide cone need the finer mask
-  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const canvas = existing?.map.image ?? Object.assign(document.createElement('canvas'), { width: size, height: size });
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, size, size);
@@ -552,12 +553,14 @@ function squareSpot(from, corners, { intensity, colour = 0xfff3e2 }, shapes = [c
     for (const p of shape.map(project)) ctx.lineTo((p.x / reach / 2 + 0.5) * size, (0.5 - p.y / reach / 2) * size);
     ctx.fill();
   }
-  const light = new THREE.SpotLight(colour, intensity, 0, Math.atan(reach), 0, 2);
-  light.map = new THREE.CanvasTexture(canvas);
+  const light = existing ?? new THREE.SpotLight(colour, intensity, 0, Math.atan(reach), 0, 2);
+  light.angle = Math.atan(reach);
+  if (existing) light.map.needsUpdate = true;
+  else light.map = new THREE.CanvasTexture(canvas);
   light.position.copy(from);
   light.target.position.copy(target);
   light.userData.intensity = intensity;
-  scene.add(light, light.target);
+  if (!existing) scene.add(light, light.target);
   return light;
 }
 
@@ -577,6 +580,46 @@ function blackWall(screen, ceiling) {
   box.min[axis] = plane - 0.2;
   box.max[axis] = plane + 0.2;
   addVoid(box, facing);
+}
+
+function debugCardSpacing(row, apply) {
+  const panel = document.createElement('label');
+  panel.id = 'card-spacing';
+  panel.hidden = true;
+  panel.innerHTML = `Card gap <output></output>
+    <input type="range" min="0" step="1" aria-label="Card gap in centimetres">
+    <small>Esc to drag · [ closer · ] farther</small>`;
+  document.body.append(panel);
+  const input = panel.querySelector('input');
+  const output = panel.querySelector('output');
+  input.max = Math.floor(row.max * 100);
+  input.value = Math.round(row.gap * 100);
+  const show = gap => {
+    const end = (row.max - gap) * (GLASS_CARDS.texts.length - 1) / 2;
+    output.value = Math.round(gap * 100) + ' cm · ends ' + Math.round(end * 100) + ' cm';
+  };
+  show(row.gap);
+  let pending = false;
+  input.oninput = () => {
+    show(input.valueAsNumber / 100);
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      apply(input.valueAsNumber / 100);
+    });
+  };
+  input.onkeydown = e => {
+    if (e.code.startsWith('Arrow')) e.stopPropagation();
+  };
+  addEventListener('keydown', e => {
+    if (panel.hidden || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.code === 'BracketLeft') input.stepDown();
+    else if (e.code === 'BracketRight') input.stepUp();
+    else return;
+    input.dispatchEvent(new Event('input'));
+  });
+  return panel;
 }
 
 function debugDioramaHeight(box, levels, player, portals) {
@@ -1129,33 +1172,46 @@ async function start() {
   let shadeFrom = null;
   glassRoom?.getObjectByName('Room')?.traverse((o) => o.isMesh && o.material.onBeforeCompile && (shadeFrom ??= o.material));
   const glassCards = glassRoom && addGlassCards(glassRoom, GLASS_CARDS, shadeFrom);
+  let spacingPanel;
   if (glassCards) {
     const { margin, out, intensity, lights } = GLASS_CARDS.spot;
     // Each light: from the ceiling, `out` in front of the middle of what it lights.
     const lightOf = []; // where each card's shadow is cast from
-    const spot = (shapes) => {
+    const projectors = [];
+    const spot = (shapes, index = 0) => {
       const corners = shapes.flat();
       const middle = corners.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(corners.length);
       const below = middle.clone().addScaledVector(glassCards.normal, out);
       const ceiling = new THREE.Raycaster(below, new THREE.Vector3(0, 1, 0)).intersectObject(glassRoom.getObjectByName('Room'), true)[0];
       const from = below.setY((ceiling?.point.y ?? middle.y + 4) - 0.05);
-      setWorld?.lights[GLASS_CARDS.world]?.push(squareSpot(from, corners, { intensity }, shapes));
+      const light = squareSpot(from, corners, { intensity }, shapes, projectors[index]);
+      if (!projectors[index]) setWorld?.lights[GLASS_CARDS.world]?.push(light);
+      projectors[index] = light;
       return from;
     };
-    if (GLASS_CARDS.layout === 'line') {
+    const aimRow = () => {
+      lightOf.length = 0;
       const rects = glassCards.cardRects(margin);
       for (let i = 0; i < lights; i++) {
         const share = rects.slice(Math.round((i * rects.length) / lights), Math.round(((i + 1) * rects.length) / lights));
-        const from = spot(share);
+        const from = spot(share, i);
         // Each card's shadow as if from straight out in front of it at that light's height (from
         // the light itself, the end cards' would fall well to one side: a double, not a shadow).
         for (const r of share) lightOf.push(r.reduce((sum, c) => sum.add(c), new THREE.Vector3()).divideScalar(4).addScaledVector(glassCards.normal, out).setY(from.y));
       }
-    } else {
+    };
+    if (GLASS_CARDS.layout === 'line') aimRow();
+    else {
       const from = spot([glassCards.wallRect(margin)]);
       for (const _ of GLASS_CARDS.texts) lightOf.push(from);
     }
-    glassCards.castShadows(lightOf, GLASS_CARDS.shadow);
+    const shadows = glassCards.castShadows(lightOf, GLASS_CARDS.shadow);
+    if (DEBUG_CARD_SPACING && GLASS_CARDS.layout === 'line') {
+      spacingPanel = debugCardSpacing(glassCards.row, gap => {
+        glassCards.row.setGap(gap, shadows);
+        aimRow();
+      });
+    }
   }
   const downlights = rooms.map((r, i) => DOWNLIT.has(roomNames[i]) && Object.assign(addDownlights(r.root) ?? {}, { world: roomNames[i] })).filter((d) => d?.lights);
   for (const d of downlights) for (const l of d.lights) setWorld?.lights[d.world]?.push(l);
@@ -1275,6 +1331,7 @@ async function start() {
       l.userData.frame = tvFrame;
       l.userData.intensity = TV_LIGHT.intensity * (1 - TV_LIGHT.flicker * Math.random());
     }
+    if (spacingPanel) spacingPanel.hidden = portals.world !== GLASS_CARDS.world;
     player.maxEye = MAX_EYE[portals.world] ?? 3;
     player.eyeTarget = Math.min(player.eyeTarget, player.maxEye);
     player.getEye(prevEye);

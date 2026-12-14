@@ -88,7 +88,7 @@ canvas {
   pointer-events: none;
 }
 
-#diorama-height {
+:is(#diorama-height, #card-spacing) {
   position: fixed;
   top: 16px;
   right: 16px;
@@ -100,8 +100,8 @@ canvas {
   font-variant-numeric: tabular-nums;
 }
 
-#diorama-height output { float: right; }
-#diorama-height input {
+:is(#diorama-height, #card-spacing) output { float: right; }
+:is(#diorama-height, #card-spacing) input {
   display: block;
   width: min(250px, 75vw);
   margin: 10px 0 0;

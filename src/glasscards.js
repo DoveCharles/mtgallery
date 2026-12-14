@@ -113,7 +113,7 @@ export function addGlassCards(root, config, shadeFrom) {
     const mesh = new THREE.Mesh(geometry, materials);
     if (layout === 'line') mesh.position.set(((i + 0.5) / texts.length - 0.5) * length, 0, 0);
     else mesh.position.set(((i % columns) - (columns - 1) / 2) * (w + gap), ((rows - 1) / 2 - Math.floor(i / columns)) * (h + gap), 0);
-    spots.push(mesh.position.clone());
+    spots.push(mesh.position);
     mesh.receiveShadow = true;
     mesh.name = `GlassCard${i + 1}`;
     group.add(mesh);
@@ -242,7 +242,31 @@ export function addGlassCards(root, config, shadeFrom) {
     group.updateMatrixWorld(true);
     return decals;
   };
-  return { group, meshes, materials: [front, back, cut, steel], wallRect, cardRects, normal, castShadows };
+  // DEBUG: each shadow and its casting point move together on this flat wall.
+  // Keep original instance translations so repeated slider edits never accumulate drift.
+  const row = { gap: length / columns - w, max: (length - columns * w) / (columns - 1) };
+  const batches = group.children.filter(m => m.isInstancedMesh).map(mesh => ({
+    mesh, perCard: mesh.count / columns, original: mesh.instanceMatrix.array.slice(),
+  }));
+  row.setGap = (gap, shadows) => {
+    spots.forEach((p, i) => {
+      const index = i - (columns - 1) / 2;
+      p.x = index * (w + gap);
+      shadows[i].position.x = p.x;
+      for (const { mesh, perCard, original } of batches) {
+        for (let j = 0; j < perCard; j++) {
+          const x = (i * perCard + j) * 16 + 12;
+          mesh.instanceMatrix.array[x] = original[x] + index * (gap - row.gap);
+        }
+      }
+    });
+    for (const { mesh } of batches) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+    group.updateMatrixWorld(true);
+  };
+  return { group, meshes, row, materials: [front, back, cut, steel], wallRect, cardRects, normal, castShadows };
 }
 
 // A threaded rod `length` long (along y), [radius, pitch] `thread`: its ridges a ring of
