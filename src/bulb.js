@@ -93,11 +93,11 @@ function glassMaterial(old, envMap) {
 const LOGO_PATH = 'M303 266H1149V1177H979V645L810 1022V1171H642V1022L472 645V1177H303Z M534 409H642V645Z M810 409H917L810 645Z';
 const LOGO_VIEW = [226, 222, 1000]; // the favicon's viewBox: x, y, size
 const ENGRAVE = {
-  size: 0.6, // local units the viewBox spans on the contact (the logo is ~0.36 tall)
+  size: 0.34, // local units the viewBox spans on the contact (the logo is 0.91 of it tall: ~0.31)
   below: -3.3, // local y under which the cap faces down (the contact's face)
-  stroke: 14, // the groove's width, in viewBox units
-  bevel: 2.5, // px the groove's walls slope over (the height's blur)
-  depth: 6, // how steep the walls are in the normal map
+  stroke: 25, // the groove's width, in viewBox units
+  bevel: 4, // px the groove's walls slope over (the height's blur)
+  depth: -6, // how steep the walls are in the normal map (negative: cut in, not raised)
   shade: 0.8, // the groove's grey (1: the metal's own)
   turn: Math.PI, // radians round the bulb's axis (upright as it lies)
   flip: false, // mirror, so it reads the right way round from below
