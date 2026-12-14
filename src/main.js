@@ -188,8 +188,8 @@ const GLASS_CARDS = {
   // Brushed stainless standoffs, one `inset` m in from each corner of each card (to its middle):
   // `radius` m (13 mm across), the cap on the front `cap` [height, bevel] m, the thread joining
   // them through the glass `thread` [radius, pitch] m. Part metal: fully, it mirrors the navy
-  // floor and reads black; `sheen` a touch of its own glow, as polished steel catches the room.
-  standoffs: { radius: 0.0065, inset: 0.028, cap: [0.009, 0.0015], thread: [0.004, 0.0015], colour: 0xf4f4f1, metalness: 0.35, roughness: 0.18, sheen: 0.35 },
+  // floor and reads black.
+  standoffs: { radius: 0.0065, inset: 0.028, cap: [0.009, 0.0015], thread: [0.004, 0.0015], colour: 0xe1e2e2, metalness: 0.5, roughness: 0.28 },
   centre: 1.8, // eye height (the player's eyeHeight)
   from: [-55, 1.6, -15.8],
   toward: [0, 0, 1], // ([-1, 0, 0] for the grid on the far end wall)

@@ -108,7 +108,7 @@ export function addGlassCards(root, config, shadeFrom) {
   // and a cap screwed into it through the glass on the front, the thread between them (through
   // the hole in the glass) thinner than either.
   const so = standoffs;
-  const steel = shaded(new THREE.MeshStandardMaterial({ color: so.colour, metalness: so.metalness, roughness: so.roughness, emissive: so.colour, emissiveIntensity: so.sheen ?? 0 }));
+  const steel = shaded(new THREE.MeshStandardMaterial({ color: so.colour, metalness: so.metalness, roughness: so.roughness }));
   const turn = new THREE.Matrix4().makeRotationX(Math.PI / 2); // cylinders run along y: to z
   const barrelGeometry = new THREE.CylinderGeometry(so.radius, so.radius, standOff, 24).applyMatrix4(turn);
   const [capH, capBevel] = so.cap;
