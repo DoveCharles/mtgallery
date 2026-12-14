@@ -21,7 +21,7 @@ import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
 import { charredMaterial, oakMaterial } from './wood.js';
 import { steelMaterial } from './steel.js';
-import { reflectionProbe, reflectScreen } from './probe.js';
+import { reflectionProbe, reflectScreen, boxProject } from './probe.js';
 import { hangPaintings } from './paintings.js';
 import { starsMaterial } from './stars.js';
 import { staticMaterial, addStatic, setStaticTime, addStaticHiss } from './static.js';
@@ -106,6 +106,16 @@ const GALLERY = {
 // concrete (`door`).
 // Box-projected onto the room's walls (measured), so each face reflects what's really on its side.
 const CUBE_PROBE = { object: 'Cube', intensity: 1.25, colour: 0.8, roughness: 0.04, size: 512, door: [3.5, 3.5, 3.4], every: 0.5 };
+// The plinth under the cube is clear glass (its .blend material is a frosted grey): it bends
+// what's behind it (real transmission, so `thickness` m of it), thick glass's faint green-blue
+// (`tint`, reached through `tintDistance` m of it), and reflects the room as the cube does (the
+// cube's probe, box-projected, the plinth left out of its photo), sharp (`roughness`), twice
+// over (a clearcoat). Its edges, where you look along through more of it, are greener and catch
+// the light (`edge`: `width` m in from each edge, `glow` added, `deepen` of the tint over again).
+const PLINTH_GLASS = {
+  object: 'Plinth', ior: 1.5, thickness: 0.65, tint: 0xcdeee2, tintDistance: 1.2, roughness: 0.02, intensity: 1.4,
+  edge: { width: 0.05, glow: 0.08, deepen: 0.6 },
+};
 const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
 // so it doesn't shine through the walls (see setLightBox).
@@ -512,6 +522,61 @@ function addDioramaSpot(room) {
     return l;
   };
   return [spot, area(BULB_ROOM.spill, top + above, false)];
+}
+
+// The plinth's glass (see PLINTH_GLASS), keeping the shade zones' patch its old material had.
+function glassPlinth(plinth, probe) {
+  const { ior, thickness, tint, tintDistance, roughness, intensity, edge } = PLINTH_GLASS;
+  const old = plinth.material;
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    metalness: 0,
+    roughness,
+    transmission: 1,
+    ior,
+    thickness,
+    attenuationColor: tint,
+    attenuationDistance: tintDistance,
+    specularIntensity: 1,
+    clearcoat: 1,
+    clearcoatRoughness: 0,
+    envMapIntensity: intensity,
+    side: THREE.FrontSide,
+  });
+  // The edges: how near each point is to one, from where it is in the plinth's own box.
+  plinth.geometry.computeBoundingBox();
+  const bounds = plinth.geometry.boundingBox;
+  const uniforms = {
+    glassCentre: { value: bounds.getCenter(new THREE.Vector3()) },
+    glassHalf: { value: bounds.getSize(new THREE.Vector3()).multiplyScalar(0.5) },
+    glassTint: { value: new THREE.Color(tint) },
+  };
+  const shade = old.onBeforeCompile;
+  glass.onBeforeCompile = (shader, renderer) => {
+    shade.call(glass, shader, renderer);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGlassLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlassLocal = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGlassLocal;\nuniform vec3 glassCentre, glassHalf, glassTint;')
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          vec3 q = glassHalf - abs(vGlassLocal - glassCentre);
+          float lo = min(q.x, min(q.y, q.z));
+          float hi = max(q.x, max(q.y, q.z));
+          float toEdge = q.x + q.y + q.z - lo - hi; // the second nearest face: an edge where both are near
+          float edge = 1.0 - smoothstep(0.0, ${edge.width.toFixed(3)}, toEdge);
+          outgoingLight = mix(outgoingLight, outgoingLight * glassTint * glassTint, edge * ${edge.deepen.toFixed(2)}) + glassTint * edge * ${edge.glow.toFixed(3)};
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  glass.customProgramCacheKey = () => `${old.customProgramCacheKey()}|glass`;
+  if (probe.walls) boxProject(glass, probe.walls, probe.centre);
+  plinth.material = glass;
+  return glass;
 }
 
 // Square spotlight fixtures on the ceiling over the diorama and the cube on its plinth (the
@@ -953,12 +1018,19 @@ async function start() {
   for (const d of downlights) bloom.add(d.glows);
   // (Before the warm-up, so the cube's shader with its probe is compiled with the rest.)
   const cubeObject = galleryRoom?.root.getObjectByName(CUBE_PROBE.object);
-  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, size: CUBE_PROBE.size, cover: portals.screens, coverColour: CUBE_PROBE.door, room: galleryRoom.root, through: setWorld && { portals: portals.portals, setWorld, world: GALLERY.world } });
+  const plinth = galleryRoom?.root.getObjectByName(PLINTH_GLASS.object);
+  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, size: CUBE_PROBE.size, hide: plinth ? [plinth] : [], cover: portals.screens, coverColour: CUBE_PROBE.door, room: galleryRoom.root, through: setWorld && { portals: portals.portals, setWorld, world: GALLERY.world } });
+  const plinthGlass = plinth && cubeProbe && glassPlinth(plinth, cubeProbe);
+  if (plinth) ao.hidden.push(plinth); // see-through: no AO smudged on it
   let probeAge = Infinity;
   const updateCubeProbe = () => {
     setWorld?.(GALLERY.world);
     cubeProbe.update(renderer, scene);
     setWorld?.(portals.world);
+    if (plinthGlass && plinthGlass.envMap !== cubeProbe.materials[0]?.envMap) {
+      plinthGlass.envMap = cubeProbe.materials[0]?.envMap ?? null;
+      plinthGlass.needsUpdate = true;
+    }
     probeAge = 0;
   };
   for (const m of cubeProbe?.materials ?? []) Object.assign(m, { roughness: CUBE_PROBE.roughness }).color.setScalar(CUBE_PROBE.colour);

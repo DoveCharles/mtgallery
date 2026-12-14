@@ -262,7 +262,7 @@ function measureRoom(scene, centre, skip) {
 
 // Box projection: the reflected ray traced from the surface to the room's walls, and the probe's
 // photo looked up in the direction of that point from where it was taken.
-function boxProject(material, walls, centre) {
+export function boxProject(material, walls, centre) {
   const uniforms = { probeMin: { value: walls.min }, probeMax: { value: walls.max }, probeCentre: { value: centre } };
   const { onBeforeCompile, customProgramCacheKey } = material;
   material.onBeforeCompile = function (shader, renderer) {
