@@ -266,6 +266,7 @@ export class Player {
   addFunnel(frame, width, height, { face, reach = 1.5, stand = 0.15 }) {
     frame.updateMatrixWorld();
     this.funnels.push({
+      frame,
       toLocal: frame.matrixWorld.clone().invert(),
       toWorld: frame.matrixWorld.clone(),
       halfWidth: width / 2 - 0.06, // how far off centre the eye may go through

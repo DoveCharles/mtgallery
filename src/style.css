@@ -87,3 +87,24 @@ canvas {
   background: rgba(255, 255, 255, 0.35);
   pointer-events: none;
 }
+
+#diorama-height {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 10;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: rgba(12, 12, 14, 0.9);
+  font: 14px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+#diorama-height output { float: right; }
+#diorama-height input {
+  display: block;
+  width: min(250px, 75vw);
+  margin: 10px 0 0;
+  accent-color: #edcf97;
+  cursor: pointer;
+}

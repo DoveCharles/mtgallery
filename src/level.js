@@ -26,6 +26,8 @@ export async function loadLevel(url, scene, onProgress, moving = () => false, { 
 
   const portals = [];
   const colliderParts = [];
+  const colliderStarts = new Map();
+  let count = 0;
   let spawn = null;
 
   root.traverse((o) => {
@@ -49,6 +51,8 @@ export async function loadLevel(url, scene, onProgress, moving = () => false, { 
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry;
     const part = new THREE.BufferGeometry();
     part.setAttribute('position', g.getAttribute('position').clone().applyMatrix4(o.matrixWorld));
+    colliderStarts.set(o, count);
+    count += part.attributes.position.count;
     colliderParts.push(part);
   });
 
@@ -59,7 +63,7 @@ export async function loadLevel(url, scene, onProgress, moving = () => false, { 
     p.mesh.removeFromParent();
   }
 
-  return { root, colliderGeometry: mergeGeometries(colliderParts), spawn, portals };
+  return { root, colliderStarts, colliderGeometry: mergeGeometries(colliderParts), spawn, portals };
 }
 
 // One collider for all the levels in the scene.

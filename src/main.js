@@ -576,6 +576,69 @@ function blackWall(screen, ceiling) {
   addVoid(box, facing);
 }
 
+function debugDioramaHeight(box, levels, player, portals) {
+  const scale = box.parent.getWorldScale(new THREE.Vector3()).y;
+  const initial = box.position.y * scale;
+  const shadow = box.getObjectByName('DioramaFloorShadow');
+  const slits = LINKS.map(([id]) => portals.byId.get(id))
+    .filter((p) => p?.world === BULB_ROOM.world && p.linked)
+    .map((p) => ({ p, y: p.frame.position.y }));
+  // The merged collider retains the vertex order of the levels and their meshes.
+  const positions = player.collider.geometry.attributes.position;
+  let start = 0;
+  for (const level of levels) {
+    if (level.colliderStarts.has(box)) {
+      start += level.colliderStarts.get(box);
+      break;
+    }
+    start += level.colliderGeometry.attributes.position.count;
+  }
+  const count = box.geometry.index?.count ?? box.geometry.attributes.position.count;
+  const heights = Array.from({ length: count }, (_, i) => positions.getY(start + i));
+  const panel = document.createElement('label');
+  panel.id = 'diorama-height';
+  panel.innerHTML = `Diorama height <output></output>
+    <input type="range" min="0" max="150" step="1" aria-label="Diorama height in centimetres">
+    <small>[ lower &nbsp; ] raise &nbsp; · &nbsp; Esc to drag</small>`;
+  document.body.append(panel);
+  const input = panel.querySelector('input');
+  const output = panel.querySelector('output');
+  input.value = Math.round(initial * 100);
+  output.value = input.value + ' cm';
+  input.onkeydown = (e) => {
+    if (e.code.startsWith('Arrow')) e.stopPropagation();
+  };
+  input.oninput = () => {
+    output.value = input.value + ' cm';
+    const height = input.valueAsNumber / 100;
+    const delta = height - initial;
+    box.position.y = height / scale;
+    if (box.material.userData.lift) box.material.userData.lift.value = delta;
+    if (shadow) shadow.position.y = 0.002 - box.position.y;
+    box.updateMatrixWorld(true);
+    for (const { p, y } of slits) {
+      p.frame.position.y = y + delta;
+      p.frame.updateMatrixWorld(true);
+      p.plane.setFromNormalAndCoplanarPoint(p.normal, p.frame.position);
+      p.link(p.linked);
+      p.linked.link(p);
+      for (const f of player.funnels) if (f.frame === p.frame) {
+        f.toWorld.copy(p.frame.matrixWorld);
+        f.toLocal.copy(f.toWorld).invert();
+      }
+    }
+    for (let i = 0; i < count; i++) positions.setY(start + i, heights[i] + delta);
+    player.collider.refit();
+  };
+  addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.code === 'BracketLeft') input.stepDown();
+    else if (e.code === 'BracketRight') input.stepUp();
+    else return;
+    input.dispatchEvent(new Event('input'));
+  });
+}
+
 // The square spotlight on the diorama (see BULB_ROOM), turned as the diorama is.
 function addDioramaSpot(room) {
   const { object, margin, above, intensity } = BULB_ROOM.spot;
@@ -584,6 +647,25 @@ function addDioramaSpot(room) {
   diorama.updateWorldMatrix(true, false);
   diorama.geometry.computeBoundingBox();
   const local = diorama.geometry.boundingBox;
+  // Keep the soft shadow aligned with the box, on the room floor at y = 0.
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.shadowBlur = 20;
+  ctx.shadowColor = 'black';
+  ctx.shadowOffsetX = 256;
+  ctx.fillRect(32 - 256, 32, 192, 192);
+  const size = local.getSize(new THREE.Vector3()).multiplyScalar(1.25 * 256 / 192);
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(size.x, size.z),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(canvas), color: 0, opacity: 0.78,
+      transparent: true, depthWrite: false,
+    }));
+  shadow.rotation.x = -Math.PI / 2;
+  local.getCenter(shadow.position).setY(0.002 - diorama.position.y);
+  shadow.name = "DioramaFloorShadow";
+  diorama.add(shadow);
+
   const scale = diorama.getWorldScale(new THREE.Vector3());
   const [mx, mz] = [margin / scale.x, margin / scale.z];
   const square = [
@@ -1111,6 +1193,8 @@ async function start() {
       scene.add(panel);
     }
   }
+  const box = worldRoots[BULB_ROOM.world]?.getObjectByName(BULB_ROOM.spot.object);
+  if (box) debugDioramaHeight(box, [level, ...rooms], player, portals);
   const doorPortals = keypads?.doors.map((_, i) => portals.byId.get(`door${i}`)) ?? [];
 
   // After the intro (or after Esc), clicking the scene captures the mouse again.

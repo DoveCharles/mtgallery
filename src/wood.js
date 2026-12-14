@@ -494,6 +494,7 @@ export function charredMaterial({
     charBoard: { value: board },
     charScale: { value: scale },
     charBump: { value: bump },
+    charLift: { value: 0 },
     charArrowAt: { value: arrows.map((a) => {
       // The board's across the grain (up the sides, x on top): to the middle of that one.
       const at = a.centre.clone();
@@ -505,11 +506,12 @@ export function charredMaterial({
     charArrowOut: { value: arrows.map((a) => a.normal) },
     charArrowDir: { value: arrows.map((a) => new THREE.Vector4(a.along.x, a.along.y, a.along.z, a.length)) },
   };
+  material.userData.lift = uniforms.charLift;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vChar;\nvarying vec3 vCharNormal;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChar = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvCharNormal = normalize(mat3(modelMatrix) * objectNormal);');
+      .replace('#include <common>', '#include <common>\nuniform float charLift;\nvarying vec3 vChar;\nvarying vec3 vCharNormal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChar = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvChar.y -= charLift;\nvCharNormal = normalize(mat3(modelMatrix) * objectNormal);');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n#define CHAR_ARROWS ${arrows.length}\n${CHAR}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 charred = charBoardAt();\ndiffuseColor.rgb *= charred.rgb;')
