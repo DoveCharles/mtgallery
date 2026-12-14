@@ -20,7 +20,7 @@ import { addDownlights } from './foyer.js';
 import { applyShadeZones, addVoid, setLightBox } from './shade.js';
 import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
-import { charredMaterial, oakMaterial } from './wood.js';
+import { charredMaterial } from './wood.js';
 import { steelMaterial } from './steel.js';
 import { reflectionProbe, reflectScreen, boxProject } from './probe.js';
 import { hangPaintings } from './paintings.js';
@@ -253,7 +253,7 @@ const WOOD = ['Dierama', 'DieramaDoors'];
 // ENGRAVE_ARROWS false to have the signs back as they were.
 const ARROW_SIGN = 'gettyimages-92216986-2048x2048_(2)';
 const ENGRAVE_ARROWS = true;
-// Frames' finishes: their materials (by name, under the named object) replaced by stained oak
+// Frames' finishes: their materials (by name, under the named object) replaced by brown yakisugi
 // (src/wood.js) or grey powder-coated steel (src/steel.js), after the real ones. Each keeps its
 // name, so the covers (WaxCover, see GALLERY) are still found to fade.
 // Where a sign's arrow lies, to engrave it: the sign's centre, the way its face looks out of
@@ -290,9 +290,14 @@ function arrowOfSign(sign, block) {
   const width = along.clone().set(Math.abs(along.x), Math.abs(along.y), Math.abs(along.z)).dot(box.getSize(new THREE.Vector3()));
   return { centre, normal, along, length: width * 0.72 };
 }
-const FINISHES = { oak: oakMaterial, steel: steelMaterial };
+const FINISHES = {
+  brownYakisugi: ({ side }) => charredMaterial({
+    side, continuous: true, deep: 0x2c160d, black: 0x804827, sheen: 0xc58a55,
+  }),
+  steel: steelMaterial,
+};
 const FRAME_FINISHES = [
-  { object: 'WaxFrame', materials: ['Material.011'], finish: 'oak' },
+  { object: 'WaxFrame', materials: ['Material.011'], finish: 'brownYakisugi' },
   { object: 'WaxFrame001', materials: ['Material.011', 'WaxCover'], finish: 'steel' },
 ];
 // The wax paintings in the frames (see src/paintings.js), left to right as you face each row,

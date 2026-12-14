@@ -328,7 +328,8 @@ uniform vec4 charArrowDir[CHAR_ARROWS]; // the way it points; w its length
 #endif
 // Colour (linear) and roughness at g: x across the grain, y along it (m).
 vec4 charAt(vec2 g) {
-  float board = floor(g.x / charBoard);
+  // Continuous wood keeps one grain pattern across the whole surface.
+  float board = CHAR_CONTINUOUS ? 0.0 : floor(g.x / charBoard);
   float bh = charHash(vec3(board, 4.1, 1.9));
   // Every board burnt its own way (as in the photo): fine tight scales on one, big blocky ones
   // on the next, longer or squarer, more or less cracked, greyer or blacker.
@@ -343,6 +344,10 @@ vec4 charAt(vec2 g) {
   float edge = min(across, 1.0 - across) * charBoard; // to the nearest seam
   float seam = 1.0 - smoothstep(0.003, 0.003 + max(0.003, fwidth(edge) * 1.5), edge); // a gap ~1 cm across
   float lip = smoothstep(0.04, 0.0, across); // each board's lower edge in the shadow of the one above (~1.5 cm)
+  if (CHAR_CONTINUOUS) {
+    seam = 0.0;
+    lip = 0.0;
+  }
   // The figure: here and there the growth rings show, as the arches of a flat-sawn board
   // (a cathedral) or round a knot, and the char follows them, cracking along the rings.
   float seg = floor(g.y / 1.2);
@@ -355,7 +360,8 @@ vec4 charAt(vec2 g) {
   }
 #endif
   float fx = charHash(vec3(board, seg, 3.7));
-  float u = (across - mix(0.3, 0.7, fx)) * charBoard;
+  // Centre figures so they fade out before the coordinate wraps.
+  float u = (across - (CHAR_CONTINUOUS ? 0.5 : mix(0.3, 0.7, fx))) * charBoard;
   float v = (g.y - (seg + mix(0.35, 0.65, charHash(vec3(board, seg, 6.1)))) * 1.2) * (charHash(vec3(board, seg, 8.8)) > 0.5 ? 1.0 : -1.0);
   float rr, figure;
   if (kind > 0.75) { // a knot
@@ -389,7 +395,7 @@ vec4 charAt(vec2 g) {
   float grit = charNoise(vec3(g * 400.0, bh * 13.0));
   grit = mix(grit, 0.5, smoothstep(0.3, 1.0, fwidth(g.x * 400.0)));
   float ash = smoothstep(0.45, 0.8, charFbm(vec3(g.y * 3.0, g.x * 8.0, bh * 6.0))) * gritty; // greyer, mottled patches
-  charHeight = dome * 0.35 * split + fibre * 0.15 + grit * 0.1 - crack - seam * 1.4 + across * 0.1 - knot * 0.3;
+  charHeight = dome * 0.35 * split + fibre * 0.15 + grit * 0.1 - crack - seam * 1.4 + (CHAR_CONTINUOUS ? 0.0 : across * 0.1) - knot * 0.3;
   // Almost all charcoal: only a faint lift on some scales' crowns and a little grit.
   vec3 colour = mix(charBlack, charSheen, scale * dome * split * mix(0.3, 0.65, tone) + grit * (0.1 + 0.25 * ash));
   colour = mix(colour, charDeep, max(max(crack, seam), knot * 0.8));
@@ -477,6 +483,7 @@ export function charredMaterial({
   deep = 0x0e0e0e, // in the cracks
   black = 0x34312e,
   sheen = 0x625d57, // the scales' crowns, faintly
+  continuous = false,
   board = 0.36, // how wide the boards are
   scale = new THREE.Vector2(0.07, 0.02), // a scale's size, along the grain and across it
   bump = 0.004,
@@ -513,11 +520,11 @@ export function charredMaterial({
       .replace('#include <common>', '#include <common>\nuniform float charLift;\nvarying vec3 vChar;\nvarying vec3 vCharNormal;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChar = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvChar.y -= charLift;\nvCharNormal = normalize(mat3(modelMatrix) * objectNormal);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n#define CHAR_ARROWS ${arrows.length}\n${CHAR}`)
+      .replace('#include <common>', `#include <common>\n#define CHAR_CONTINUOUS ${continuous}\n#define CHAR_ARROWS ${arrows.length}\n${CHAR}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\nvec4 charred = charBoardAt();\ndiffuseColor.rgb *= charred.rgb;')
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= charred.a;')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = charBumped(-vViewPosition, normal);');
   };
-  material.customProgramCacheKey = () => `shou-sugi-ban-${arrows.length}`;
+  material.customProgramCacheKey = () => `shou-sugi-ban-${arrows.length}-${continuous}`;
   return material;
 }
