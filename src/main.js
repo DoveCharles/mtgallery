@@ -98,10 +98,11 @@ const GALLERY = {
 // hangs on, all along under the ceiling (its doorways stay as they are).
 // The metal cube on the plinth reflects the room around it (a probe, see probe.js), not the
 // sky, which turned it blue. Re-photographed every `every` s while you're in the room, so it
-// picks up the frames' lights as they come on.
-// The room's dark, so its reflection is boosted (`intensity`), the metal lighter than Blender's
-// (`colour`, like steel's) and satin (`roughness`), spreading what light there is over each face.
-const CUBE_PROBE = { object: 'Cube', intensity: 4.5, colour: 0.6, roughness: 0.35, every: 0.5 };
+// picks up the frames' lights as they come on. Polished, like the real one: nearly a mirror
+// (`roughness`), a light steel (`colour`), the room as bright as it looks (`intensity`, making
+// up for `colour`), at `size` px a face so the reflection's sharp. The probe can't see through
+// the entrance, so it sees a flat stand-in there as bright as the sunlit concrete beyond (`door`).
+const CUBE_PROBE = { object: 'Cube', intensity: 1.25, colour: 0.8, roughness: 0.04, size: 512, door: [3.5, 3.5, 3.4], every: 0.5 };
 const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
 // so it doesn't shine through the walls (see setLightBox).
@@ -899,7 +900,7 @@ async function start() {
   for (const d of downlights) bloom.add(d.glows);
   // (Before the warm-up, so the cube's shader with its probe is compiled with the rest.)
   const cubeObject = galleryRoom?.root.getObjectByName(CUBE_PROBE.object);
-  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, hide: portals.screens });
+  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, size: CUBE_PROBE.size, cover: portals.screens, coverColour: CUBE_PROBE.door });
   let probeAge = Infinity;
   const updateCubeProbe = () => {
     setWorld?.(GALLERY.world);
@@ -997,7 +998,7 @@ async function start() {
     renderer.domElement.requestPointerLock?.()?.catch?.(() => {});
   });
 
-  if (import.meta.env.DEV) window.__mt = { THREE, scene, camera, player, portals, renderer, ao, bloom, movies, intro: () => intro, keypads: () => keypads, setWorld: (w) => setWorld?.(w), sfx };
+  if (import.meta.env.DEV) window.__mt = { cubeProbe, THREE, scene, camera, player, portals, renderer, ao, bloom, movies, intro: () => intro, keypads: () => keypads, setWorld: (w) => setWorld?.(w), sfx };
 }
 
 // Compiles every shader and allocates every render target the game can need while still
