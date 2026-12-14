@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addCardFixtures } from './fixtures.js';
 
 // The glass cards (see GLASS_CARDS in main.js): a grid of sheets of low-iron (Optiwhite) glass
 // hung just off a wall, each with its text frosted (acid-etched) into its front face. The sheet
@@ -146,6 +147,7 @@ export function addGlassCards(root, config, shadeFrom) {
   const wallRect = (margin) => rect(0, 0, (columns * w + (columns - 1) * gap) / 2 + margin, (rows * h + (rows - 1) * gap) / 2 + margin);
   const cardRects = (margin) => spots.map((p) => rect(p.x, p.y, w / 2 + margin, h / 2 + margin));
   const meshes = group.children.filter((o) => o !== barrels && o !== caps && o !== threads);
+  if (layout === 'line') meshes.push(addCardFixtures(group, roomMesh, spots, config.spot.out + z));
 
   // Each card's shadow on the wall, from its light (`lights[i]`, world): drawn, not a shadow map
   // (that would take the clear glass for solid, and at a spot this wide be a blur). The light

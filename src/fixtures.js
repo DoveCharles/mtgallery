@@ -62,3 +62,42 @@ export function addCeilingFixture(root, at, skip = [], yaw = 0) {
   root.add(group);
   return [glass, glow];
 }
+
+// One tilting square head per card. All placements are in the card row's frame,
+// with +Z towards the room. Only the lenses are excluded from ambient occlusion.
+export function addCardFixtures(group, room, targets, out) {
+  const { size, depth, trim } = FIXTURE;
+  const metal = new THREE.MeshStandardMaterial({ color: 0x222224, metalness: 0.55, roughness: 0.42 });
+  const warm = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(FIXTURE.colour).multiplyScalar(FIXTURE.glow), toneMapped: false,
+  });
+  function batch(name, geometry, material = metal) {
+    const mesh = new THREE.InstancedMesh(geometry, material, targets.length);
+    mesh.name = name;
+    group.add(mesh);
+    return mesh;
+  }
+  const mounts = batch('CardSpotMounts', new THREE.CylinderGeometry(0.085, 0.085, 0.035, 24));
+  const stems = batch('CardSpotStems', new THREE.CylinderGeometry(0.024, 0.024, 0.29, 16));
+  const heads = batch('CardSpotHeads', new THREE.BoxGeometry(size, depth, size));
+  const aperture = size - 2 * trim;
+  const lenses = batch('CardSpotLenses', new THREE.PlaneGeometry(aperture, aperture).rotateX(Math.PI / 2), warm);
+  const ray = new THREE.Raycaster();
+  const up = new THREE.Vector3(0, 1, 0);
+  targets.forEach((target, i) => {
+    const top = target.clone().setZ(out);
+    ray.set(group.localToWorld(top), up);
+    const hit = ray.intersectObject(room, true)[0];
+    group.worldToLocal(top);
+    top.y = hit ? group.worldToLocal(hit.point).y : target.y + 4;
+    mounts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(top.x, top.y - 0.0175, top.z));
+    stems.setMatrixAt(i, new THREE.Matrix4().makeTranslation(top.x, top.y - 0.17, top.z));
+    const pivot = top.addScaledVector(up, -0.31);
+    const tilt = Math.atan2(pivot.z - target.z, pivot.y - target.y);
+    const head = new THREE.Matrix4().makeRotationX(tilt).setPosition(pivot);
+    heads.setMatrixAt(i, head);
+    lenses.setMatrixAt(i, head.multiply(new THREE.Matrix4().makeTranslation(0, -depth / 2 - 0.001, 0)));
+  });
+  group.updateMatrixWorld(true);
+  return lenses;
+}
