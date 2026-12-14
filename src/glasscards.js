@@ -84,8 +84,8 @@ export function addGlassCards(root, config, shadeFrom) {
     shade?.call(front, shader, renderer);
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
       float bevel = (texture2D(roughnessMap, vRoughnessMapUv).b * 255.0 - 128.0) / 127.0;
-      outgoingLight *= 1.0 + 0.72 * bevel;
-      outgoingLight += vec3(0.26) * max(bevel, 0.0);
+      outgoingLight *= 1.0 + 0.42 * bevel;
+      outgoingLight += vec3(0.14) * max(bevel, 0.0);
       #include <opaque_fragment>
     `);
   };
@@ -305,7 +305,7 @@ function frostMap(texts, columns, rows, card, clear, frost) {
   // mipmapping so it softens with distance. Leave the frost mask untouched.
   const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const data = pixels.data;
-  const offset = 4 * (Math.round(3 * frost.relief) * canvas.width + 1);
+  const offset = 4 * (Math.round(frost.relief) * canvas.width);
   const scale = 127 / (255 * (clear.transmission - frost.transmission));
   for (let i = offset; i < data.length - offset; i += 4) {
     data[i + 2] = 128 + (data[i + offset] - data[i - offset]) * scale;
