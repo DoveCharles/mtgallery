@@ -132,7 +132,7 @@ const BULB_DARK = { 'room5555-left': 0.2 };
 // at its sides steeply enough to light them too).
 // The spot's lamp spills light round its beam:
 // `spill`, a wider area light facing down from it, so the sides are lit more from above.
-const DEBUG_CARD_SPACING = true;
+const DEBUG_CARD_SPACING = false;
 const DEBUG_DIORAMA_HEIGHT = false;
 const BULB_ROOM = {
   world: 'room5555-right',
@@ -145,7 +145,7 @@ const BULB_ROOM = {
 // low-iron (Optiwhite) glass, `card` m (w, h) and `sheet` m thick, `gap` m apart, hung `standOff`
 // m off a wall (the first wall a ray `from` a point in the room, room-local metres, meets going
 // `toward`), the grid's middle `centre` m above the floor, in reading order. Or (`layout` 'line')
-// all in one row, equally spaced along the whole wall, left to right as you face it. The
+// all in one row, starting near the left wall, left to right as you face it. The
 // glass is clear (`clear`); each card's words are frosted into its front face (`frost`: rougher,
 // and letting through less, the rest scattered white). Each sheet lets through `pass` of the
 // light (linear rgb: low-iron glass is near neutral); its cut edges are its pale `edge`.
@@ -185,7 +185,8 @@ const GLASS_CARDS = {
   columns: 5,
   card: [0.5, 0.35],
   sheet: 0.025, // 25 mm thick
-  gap: 0.12,
+  gap: 0.12, // grid
+  lineGap: 1, // clear distance between adjacent sheets in metres
   standOff: 0.025, // the gap between the wall and the glass: the standoffs' barrels
   // Brushed stainless standoffs, one `inset` m in from each corner of each card (to its middle):
   // `radius` m (13 mm across), the cap on the front `cap` [height, bevel] m, the thread joining
@@ -595,8 +596,8 @@ function debugCardSpacing(row, apply) {
   input.max = Math.floor(row.max * 100);
   input.value = Math.round(row.gap * 100);
   const show = gap => {
-    const end = (row.max - gap) * (GLASS_CARDS.texts.length - 1) / 2;
-    output.value = Math.round(gap * 100) + ' cm · ends ' + Math.round(end * 100) + ' cm';
+    const end = (row.max - gap) * (GLASS_CARDS.texts.length - 1);
+    output.value = Math.round(gap * 100) + ' cm · right ' + Math.round(end * 100) + ' cm';
   };
   show(row.gap);
   let pending = false;

@@ -20,9 +20,7 @@ const MAX_LINES = 4;
 
 // The wall is the first face of the room a ray from `from` (room-local, metres) along `toward`
 // meets. With `layout` 'grid' the grid's centre is there, `columns` wide; with 'line' the cards
-// are in one row along the whole wall, from end to end (where it meets the walls either side),
-// each in the middle of an equal share of it. Either way their middles are `centre` m above the
-// floor.
+// start at the left with clearance for the first square of light. Their centres are `centre` m above the floor.
 export function addGlassCards(root, config, shadeFrom) {
   const { texts, layout = 'grid', card, gap, sheet, standOff, standoffs, centre, from, toward, ior, pass, edge, edgeGlow, clear, frost } = config;
   const columns = layout === 'line' ? texts.length : config.columns;
@@ -94,6 +92,9 @@ export function addGlassCards(root, config, shadeFrom) {
   const materials = [cut, cut, cut, cut, front, back];
 
   const [w, h] = card;
+  const lineGap = config.lineGap ?? length / columns - w;
+  // Leave the first spotlight's margin at the left. The unused wall is on the right.
+  const lineStart = -length / 2 + config.spot.margin + w / 2;
   const spots = [];
   texts.forEach((_, i) => {
     const col = i % atlasColumns;
@@ -111,7 +112,7 @@ export function addGlassCards(root, config, shadeFrom) {
       uv.setXY(v, (col + uv.getX(v)) / atlasColumns, 1 - (row + 1 - uv.getY(v)) / atlasRows);
     }
     const mesh = new THREE.Mesh(geometry, materials);
-    if (layout === 'line') mesh.position.set(((i + 0.5) / texts.length - 0.5) * length, 0, 0);
+    if (layout === 'line') mesh.position.set(lineStart + i * (w + lineGap), 0, 0);
     else mesh.position.set(((i % columns) - (columns - 1) / 2) * (w + gap), ((rows - 1) / 2 - Math.floor(i / columns)) * (h + gap), 0);
     spots.push(mesh.position);
     mesh.receiveShadow = true;
@@ -244,19 +245,18 @@ export function addGlassCards(root, config, shadeFrom) {
   };
   // DEBUG: each shadow and its casting point move together on this flat wall.
   // Keep original instance translations so repeated slider edits never accumulate drift.
-  const row = { gap: length / columns - w, max: (length - columns * w) / (columns - 1) };
+  const row = { gap: lineGap, max: (length - config.spot.margin - columns * w) / (columns - 1) };
   const batches = group.children.filter(m => m.isInstancedMesh).map(mesh => ({
     mesh, perCard: mesh.count / columns, original: mesh.instanceMatrix.array.slice(),
   }));
   row.setGap = (gap, shadows) => {
     spots.forEach((p, i) => {
-      const index = i - (columns - 1) / 2;
-      p.x = index * (w + gap);
+      p.x = lineStart + i * (w + gap);
       shadows[i].position.x = p.x;
       for (const { mesh, perCard, original } of batches) {
         for (let j = 0; j < perCard; j++) {
           const x = (i * perCard + j) * 16 + 12;
-          mesh.instanceMatrix.array[x] = original[x] + index * (gap - row.gap);
+          mesh.instanceMatrix.array[x] = original[x] + i * (gap - row.gap);
         }
       }
     });
