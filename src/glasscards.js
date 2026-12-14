@@ -53,7 +53,9 @@ export function addGlassCards(root, config, shadeFrom) {
   if (layout === 'line') {
     const along = group.position.clone().addScaledVector(normal, 0.3);
     const end = (sign) => new THREE.Raycaster(along, right.clone().multiplyScalar(sign)).intersectObject(roomMesh, true)[0]?.distance;
-    const [l, r] = [end(-1), end(1)];
+    const r = end(1);
+    // The side wall ends at the doorway on the left, before the far corner.
+    const l = config.span ? config.span - r : end(-1);
     if (l === undefined || r === undefined) return null;
     group.position.addScaledVector(right, (r - l) / 2);
     length = l + r;
@@ -63,7 +65,7 @@ export function addGlassCards(root, config, shadeFrom) {
   // The texture's cells (a square-ish grid of them, whatever the layout).
   const atlasColumns = Math.ceil(Math.sqrt(texts.length));
   const atlasRows = Math.ceil(texts.length / atlasColumns);
-  const { texture: map, px: textPx, lines: textLines } = frostMap(texts, atlasColumns, atlasRows, card, clear, frost);
+  const { texture: map, px: textPx, lines: textLines } = frostMap(texts, atlasColumns, atlasRows, card, clear, frost, config.fontTexts);
 
   const shaded = (m) => Object.assign(m, { onBeforeCompile: shadeFrom?.onBeforeCompile, customProgramCacheKey: shadeFrom?.customProgramCacheKey });
   const glass = (extra) => {
@@ -92,9 +94,11 @@ export function addGlassCards(root, config, shadeFrom) {
   const materials = [cut, cut, cut, cut, front, back];
 
   const [w, h] = card;
-  const lineGap = config.lineGap ?? length / columns - w;
-  // Leave the first spotlight's margin at the left. The unused wall is on the right.
-  const lineStart = -length / 2 + config.spot.margin + w / 2;
+  const first = config.first ?? 0;
+  const lineGap = config.span ? (length - columns * w) / (columns + 1) : config.lineGap;
+  // Preserve the original positions of the remaining cards on the long wall.
+  const left = config.span ? lineGap : config.spot.margin + first * (w + lineGap);
+  const lineStart = -length / 2 + left + w / 2;
   const spots = [];
   texts.forEach((_, i) => {
     const col = i % atlasColumns;
@@ -116,7 +120,7 @@ export function addGlassCards(root, config, shadeFrom) {
     else mesh.position.set(((i % columns) - (columns - 1) / 2) * (w + gap), ((rows - 1) / 2 - Math.floor(i / columns)) * (h + gap), 0);
     spots.push(mesh.position);
     mesh.receiveShadow = true;
-    mesh.name = `GlassCard${i + 1}`;
+    mesh.name = `GlassCard${first + i + 1}`;
     group.add(mesh);
   });
   // Each card's standoffs: a stainless barrel in each corner from the wall to the glass's back,
@@ -234,7 +238,7 @@ export function addGlassCards(root, config, shadeFrom) {
       const mesh = new THREE.Mesh(geometry, decal);
       mesh.position.set(p.x, p.y, zWall + lift);
       mesh.renderOrder = 1; // over the wall (it's drawn with the opaque things, to show through the glass)
-      mesh.name = `GlassCardShadow${i + 1}`;
+      mesh.name = `GlassCardShadow${first + i + 1}`;
       group.add(mesh);
       decals.push(mesh);
     });
@@ -245,7 +249,7 @@ export function addGlassCards(root, config, shadeFrom) {
   };
   // DEBUG: each shadow and its casting point move together on this flat wall.
   // Keep original instance translations so repeated slider edits never accumulate drift.
-  const row = { gap: lineGap, max: (length - config.spot.margin - columns * w) / (columns - 1) };
+  const row = { gap: lineGap, max: (length - left - columns * w) / (columns - 1) };
   const batches = group.children.filter(m => m.isInstancedMesh).map(mesh => ({
     mesh, perCard: mesh.count / columns, original: mesh.instanceMatrix.array.slice(),
   }));
@@ -280,7 +284,7 @@ function threadRod([radius, pitch], length) {
 
 // The cards' frosting: each card's text in its cell, centred, all at one size (the largest at
 // which every card fits in MAX_LINES lines inside its margins).
-function frostMap(texts, columns, rows, card, clear, frost) {
+function frostMap(texts, columns, rows, card, clear, frost, fontTexts = texts) {
   const [cw, ch] = CELL;
   const canvas = Object.assign(document.createElement('canvas'), { width: cw * columns, height: ch * rows });
   const ctx = canvas.getContext('2d');
@@ -300,7 +304,7 @@ function frostMap(texts, columns, rows, card, clear, frost) {
   };
   const fits = (px) => {
     ctx.font = `${px}px ${FONT}`;
-    return texts.every((t) => {
+    return fontTexts.every((t) => {
       const lines = wrap(t);
       return lines.length <= MAX_LINES && lines.length * px * LINE <= maxH && lines.every((l) => ctx.measureText(l).width <= maxW);
     });

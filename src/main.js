@@ -145,7 +145,7 @@ const BULB_ROOM = {
 // low-iron (Optiwhite) glass, `card` m (w, h) and `sheet` m thick, `gap` m apart, hung `standOff`
 // m off a wall (the first wall a ray `from` a point in the room, room-local metres, meets going
 // `toward`), the grid's middle `centre` m above the floor, in reading order. Or (`layout` 'line')
-// all in one row, starting near the left wall, left to right as you face it. The
+// the first two on the left wall, then the rest along the long wall. The
 // glass is clear (`clear`); each card's words are frosted into its front face (`frost`: rougher,
 // and letting through less, the rest scattered white). Each sheet lets through `pass` of the
 // light (linear rgb: low-iron glass is near neutral); its cut edges are its pale `edge`.
@@ -186,6 +186,7 @@ const GLASS_CARDS = {
   card: [0.5, 0.35],
   sheet: 0.025, // 25 mm thick
   gap: 0.12, // grid
+  leftWall: { count: 2, from: [-30, 1.6, -4], toward: [1, 0, 0], span: 6.7694 }, // doorway to corner
   lineGap: 1, // clear distance between adjacent sheets in metres
   standOff: 0.025, // the gap between the wall and the glass: the standoffs' barrels
   // Brushed stainless standoffs, one `inset` m in from each corner of each card (to its middle):
@@ -583,7 +584,7 @@ function blackWall(screen, ceiling) {
   addVoid(box, facing);
 }
 
-function debugCardSpacing(row, apply) {
+function debugCardSpacing(row, count, apply) {
   const panel = document.createElement('label');
   panel.id = 'card-spacing';
   panel.hidden = true;
@@ -596,7 +597,7 @@ function debugCardSpacing(row, apply) {
   input.max = Math.floor(row.max * 100);
   input.value = Math.round(row.gap * 100);
   const show = gap => {
-    const end = (row.max - gap) * (GLASS_CARDS.texts.length - 1);
+    const end = (row.max - gap) * (count - 1);
     output.value = Math.round(gap * 100) + ' cm · right ' + Math.round(end * 100) + ' cm';
   };
   show(row.gap);
@@ -1172,10 +1173,18 @@ async function start() {
   const glassRoom = rooms[roomNames.indexOf(GLASS_CARDS.world)]?.root;
   let shadeFrom = null;
   glassRoom?.getObjectByName('Room')?.traverse((o) => o.isMesh && o.material.onBeforeCompile && (shadeFrom ??= o.material));
-  const glassCards = glassRoom && addGlassCards(glassRoom, GLASS_CARDS, shadeFrom);
+  const cardRows = [];
   let spacingPanel;
-  if (glassCards) {
-    const { margin, out, intensity, lights } = GLASS_CARDS.spot;
+  const { leftWall, texts, spot: cardSpot } = GLASS_CARDS;
+  const rows = GLASS_CARDS.layout === 'line' ? [
+    { ...GLASS_CARDS, ...leftWall, texts: texts.slice(0, leftWall.count), spot: { ...cardSpot, lights: 1 } },
+    { ...GLASS_CARDS, first: leftWall.count, texts: texts.slice(leftWall.count) },
+  ] : [GLASS_CARDS];
+  for (const config of rows) {
+    const glassCards = glassRoom && addGlassCards(glassRoom, { ...config, fontTexts: texts }, shadeFrom);
+    if (!glassCards) continue;
+    cardRows.push(glassCards);
+    const { margin, out, intensity, lights } = config.spot;
     // Each light: from the ceiling, `out` in front of the middle of what it lights.
     const lightOf = []; // where each card's shadow is cast from
     const projectors = [];
@@ -1207,8 +1216,8 @@ async function start() {
       for (const _ of GLASS_CARDS.texts) lightOf.push(from);
     }
     const shadows = glassCards.castShadows(lightOf, GLASS_CARDS.shadow);
-    if (DEBUG_CARD_SPACING && GLASS_CARDS.layout === 'line') {
-      spacingPanel = debugCardSpacing(glassCards.row, gap => {
+    if (DEBUG_CARD_SPACING && !config.span && config.layout === 'line') {
+      spacingPanel = debugCardSpacing(glassCards.row, config.texts.length, gap => {
         glassCards.row.setGap(gap, shadows);
         aimRow();
       });
@@ -1295,7 +1304,7 @@ async function start() {
     ao.hidden.push(...plinthGlass.meshes); // see-through: no AO smudged on it
     if (cubeProbe?.walls) for (const m of plinthGlass.materials) boxProject(m, cubeProbe.walls, cubeProbe.centre);
   }
-  if (glassCards) ao.hidden.push(...glassCards.meshes); // see-through, like the plinth
+  for (const glassCards of cardRows) ao.hidden.push(...glassCards.meshes); // see-through, like the plinth
   let probeAge = Infinity;
   const updateCubeProbe = () => {
     setWorld?.(GALLERY.world);
