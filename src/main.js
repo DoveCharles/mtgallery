@@ -21,6 +21,7 @@ import { addFlickeringBulb } from './bulb.js';
 import { addVideoScreen } from './video.js';
 import { charredMaterial, oakMaterial } from './wood.js';
 import { steelMaterial } from './steel.js';
+import { reflectionProbe } from './probe.js';
 import { hangPaintings } from './paintings.js';
 import { starsMaterial } from './stars.js';
 import { staticMaterial, addStatic, setStaticTime, addStaticHiss } from './static.js';
@@ -92,6 +93,10 @@ const GALLERY = {
 };
 // Walls that are pure black (see addVoid in shade.js): in each world, the wall the named screen
 // hangs on, all along under the ceiling (its doorways stay as they are).
+// The metal cube on the plinth reflects the room around it (a probe, see probe.js), not the
+// sky, which turned it blue. Re-photographed every `every` s while you're in the room, so it
+// picks up the frames' lights as they come on.
+const CUBE_PROBE = { object: 'Cube', intensity: 2, every: 0.5 }; // (intensity: the room's dark, so it's doubled)
 const BLACK_WALLS = { 'room5555-right': { screen: 'Vid', under: 'Ceiling' } };
 // A box round the lightbulb's room (a wireframe in the .blend): its light stops at the box,
 // so it doesn't shine through the walls (see setLightBox).
@@ -875,6 +880,17 @@ async function start() {
   for (const b of bulbs) bloom.add(b.glows);
   for (const m of movies) bloom.add(m.glows);
   for (const d of downlights) bloom.add(d.glows);
+  // (Before the warm-up, so the cube's shader with its probe is compiled with the rest.)
+  const cubeObject = galleryRoom?.root.getObjectByName(CUBE_PROBE.object);
+  const cubeProbe = cubeObject && reflectionProbe(cubeObject, { intensity: CUBE_PROBE.intensity, hide: portals.screens });
+  let probeAge = Infinity;
+  const updateCubeProbe = () => {
+    setWorld?.(GALLERY.world);
+    cubeProbe.update(renderer, scene);
+    setWorld?.(portals.world);
+    probeAge = 0;
+  };
+  if (cubeProbe) updateCubeProbe();
   await warmUp(portals, ao, bloom, setWorld);
   overlay.classList.add('hidden');
 
@@ -930,6 +946,8 @@ async function start() {
     for (const h of tvHiss) h.update(portals.world === TV.room);
     sfx?.setDrone(landed && portals.world === 'start');
     sfx?.setReverb(portals.world === 'start');
+    probeAge += dt;
+    if (cubeProbe && portals.world === GALLERY.world && probeAge > CUBE_PROBE.every) updateCubeProbe();
     renderer.shadowMap.needsUpdate = true;
     ao.strength = intro ? intro.aoStrength : 1;
     portals.render(scene, camera);
