@@ -577,9 +577,11 @@ export async function addMovie(level, world, listener, reverb) {
     if (!listener || listener.context.state !== 'running') return;
     const play = (buffer, at, { volume, ref }, offset = 0) => {
       if (!buffer) return;
-      const sound = new THREE.PositionalAudio(listener).setBuffer(buffer).setRefDistance(ref).setVolume(volume * gain);
+      const sound = new THREE.PositionalAudio(listener).setBuffer(buffer).setRefDistance(ref);
+      // Set the level before playback and feed reverb after the gain, downstream of the panner.
+      sound.gain.gain.value = volume * gain;
       sound.offset = offset;
-      if (reverb) sound.getOutput().connect(reverb.input);
+      if (reverb) sound.gain.connect(reverb.input);
       sound.onEnded = () => {
         sounds.delete(sound);
         sound.isPlaying = false;
@@ -720,7 +722,7 @@ export async function addMovie(level, world, listener, reverb) {
         seatedFor += dt;
         if (seatedFor >= SETTLE && openDir !== 1) {
           openDir = 1;
-          if (opened === 0) curtainSounds(0.25);
+          if (opened === 0) curtainSounds(0.125);
         }
       } else if (walk === 'out') {
         // Back along your footsteps (no slowing between them) until you're in the foyer, or
