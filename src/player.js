@@ -40,6 +40,11 @@ export class Player {
   pitch = 0;
   onGround = false;
   enabled = true; // false while a cutscene owns the camera
+  // While a cutscene walks the player (the cinema): a world-space direction (length up to 1,
+  // of walkSpeed) used in place of the keys, and whether the joystick stays up (so
+  // wantsToMove() can still hear it) though control is taken.
+  steer = null;
+  held = false;
   blockers = []; // Box3s that move (doors), checked on top of the static collider
   funnels = []; // narrow openings the player is steered into (see addFunnel)
 
@@ -166,9 +171,15 @@ export class Player {
     return top;
   }
 
+  // Movement input held (WASD or the joystick), whether or not the player has control.
+  wantsToMove() {
+    const k = this.keys;
+    return k.has('KeyW') || k.has('KeyA') || k.has('KeyS') || k.has('KeyD') || Math.hypot(this.stick.x, this.stick.y) > 0.3;
+  }
+
   update(dt) {
     const k = this.enabled ? this.keys : NO_KEYS;
-    if (this.joystick) this.joystick.hidden = !this.enabled;
+    if (this.joystick) this.joystick.hidden = !this.enabled && !this.held;
     const stick = this.enabled ? this.stick : { x: 0, y: 0 };
     const forward = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0) + stick.y;
     const strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0) + stick.x;
@@ -181,8 +192,9 @@ export class Player {
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     _move.set(-sin * forward + cos * strafe, 0, -cos * forward - sin * strafe);
+    if (this.steer) _move.set(this.steer.x, 0, this.steer.z);
     if (_move.lengthSq() > 1) _move.normalize();
-    _move.multiplyScalar(speed);
+    _move.multiplyScalar(this.steer ? this.walkSpeed : speed);
 
     const pull = this.eyePull;
     const target = pull ? THREE.MathUtils.lerp(this.eyeTarget, THREE.MathUtils.clamp(pull.height, this.minEye, this.maxEye), pull.amount) : this.eyeTarget;

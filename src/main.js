@@ -10,6 +10,7 @@ import { AmbientOcclusion } from './ao.js';
 import { Bloom } from './bloom.js';
 import { softShadows } from './shadows.js';
 import { addCards } from './cards.js';
+import { addGlassCards } from './glasscards.js';
 import { addSentenceScreens } from './screens.js';
 import { addMovie, BLOOM as MOVIE_BLOOM } from './movie.js';
 import { metalFloor } from './floor.js';
@@ -137,6 +138,60 @@ const BULB_ROOM = {
   tint: 0xfff3e2, // its sky and bounce light: what spills off the spot's, warm white
   spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
   spill: { intensity: 1.2, colour: 0xfff3e2, size: 1.6 },
+};
+// The glass cards in the diorama's room (see glasscards.js): a grid `columns` wide of sheets of
+// low-iron (Optiwhite) glass, `card` m (w, h) and `sheet` m thick, `gap` m apart, hung `standOff`
+// m off the room's far wall (the first wall a ray `from` a point in the room, room-local metres,
+// meets going `toward`), the grid's middle `centre` m above the floor, in reading order. The
+// glass is clear (`clear`); each card's words are frosted into its front face (`frost`: rougher,
+// and letting through less, the rest scattered white). Each sheet lets through `pass` of the
+// light (linear rgb: low-iron glass is near neutral); its cut edges are its pale `edge`.
+// A square spotlight from the ceiling (`spot`) lights the wall `margin` m round them, from `out`
+// m in front of it.
+const GLASS_CARDS = {
+  world: 'room5555-right',
+  texts: [
+    'Parenthesis',
+    'D[e]ad',
+    'Pseudo parent',
+    'Mum & Dud',
+    'A day in the death',
+    "It's good of you to invite me down",
+    "We didn't think you'd go",
+    'Late picking me up',
+    'Egolitarian',
+    'Unsorry',
+    'Happy to disappoint',
+    'Contrary to you',
+    'Not like you',
+    "Let's not forget the original cunt",
+    'Hole in one',
+    'Get in the hole',
+    'Comfortably a cunt',
+    'Your culpability is only matched by my resistance',
+    'A photo of my nicotine stained fingers',
+    'Petering out',
+    'Going going',
+    'Happy daze',
+    'Over over',
+    'Over Pa',
+    'Passed experience past',
+  ],
+  columns: 5,
+  card: [0.5, 0.35],
+  sheet: 0.008,
+  gap: 0.12,
+  standOff: 0.03,
+  centre: 1.6,
+  from: [-55, 1.6, -15.8],
+  toward: [-1, 0, 0],
+  ior: 1.52,
+  pass: [0.91, 0.925, 0.92],
+  edge: 0xd2e8e2,
+  edgeGlow: 0.015,
+  clear: { transmission: 1, roughness: 0.03 },
+  frost: { transmission: 0.35, roughness: 0.65 },
+  spot: { margin: 0.4, out: 3, intensity: 60 },
 };
 
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
@@ -969,6 +1024,19 @@ async function start() {
   const bulbRoom = rooms[roomNames.indexOf(BULB_ROOM.world)]?.root;
   const dioramaLights = (bulbRoom?.userData.lightBox && addDioramaSpot(bulbRoom)) || [];
   for (const l of dioramaLights) setWorld?.lights[BULB_ROOM.world]?.push(l);
+  // The glass cards, lit by a square spotlight from the ceiling on the wall round them.
+  const glassRoom = rooms[roomNames.indexOf(GLASS_CARDS.world)]?.root;
+  let shadeFrom = null;
+  glassRoom?.getObjectByName('Room')?.traverse((o) => o.isMesh && o.material.onBeforeCompile && (shadeFrom ??= o.material));
+  const glassCards = glassRoom && addGlassCards(glassRoom, GLASS_CARDS, shadeFrom);
+  if (glassCards) {
+    const { margin, out, intensity } = GLASS_CARDS.spot;
+    const rect = glassCards.wallRect(margin);
+    const middle = rect.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(4);
+    const ceiling = new THREE.Raycaster(middle.clone().addScaledVector(glassCards.normal, out), new THREE.Vector3(0, 1, 0)).intersectObject(glassRoom.getObjectByName('Room'), true)[0];
+    const from = middle.clone().addScaledVector(glassCards.normal, out).setY((ceiling?.point.y ?? middle.y + 4) - 0.05);
+    setWorld?.lights[GLASS_CARDS.world]?.push(squareSpot(from, rect, { intensity }));
+  }
   const downlights = rooms.map((r, i) => DOWNLIT.has(roomNames[i]) && Object.assign(addDownlights(r.root) ?? {}, { world: roomNames[i] })).filter((d) => d?.lights);
   for (const d of downlights) for (const l of d.lights) setWorld?.lights[d.world]?.push(l);
   const videos = [level, ...rooms].map((l, i) => addVideoScreen(l, worldNames[i])).filter(Boolean);
@@ -1045,6 +1113,7 @@ async function start() {
     ao.hidden.push(...plinthGlass.meshes); // see-through: no AO smudged on it
     if (cubeProbe?.walls) for (const m of plinthGlass.materials) boxProject(m, cubeProbe.walls, cubeProbe.centre);
   }
+  if (glassCards) ao.hidden.push(...glassCards.meshes); // see-through, like the plinth
   let probeAge = Infinity;
   const updateCubeProbe = () => {
     setWorld?.(GALLERY.world);
@@ -1089,7 +1158,7 @@ async function start() {
     if (sfx) {
       // Horizontal speed this frame, before any portal moves the player.
       const speed = Math.hypot(player.getEye(eye).x - prevEye.x, eye.z - prevEye.z) / dt;
-      sfx.footsteps(dt, player.enabled && player.onGround && speed > 0.1, speed / player.walkSpeed);
+      sfx.footsteps(dt, (player.enabled || player.steer) && player.onGround && speed > 0.1, speed / player.walkSpeed);
     }
     const cutscene = intro?.update(dt);
     // The floor stays black (part of the logo) until the camera is down in the corridor,
