@@ -308,8 +308,8 @@ function frostMap(texts, columns, rows, card, clear, frost) {
     const coverage = (255 - data[i]) / (255 * (1 - frost.transmission));
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     const grain = seed / 4294967296 - 0.5;
-    data[i + 1] += coverage * grain * 64;
-    data[i + 2] = coverage * (215 + grain * 80);
+    data[i + 1] += coverage * grain * 16;
+    data[i + 2] = coverage * (215 + grain * 20);
   }
   ctx.putImageData(pixels, 0, 0);
 
