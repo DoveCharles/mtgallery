@@ -68,6 +68,7 @@ When exporting by hand, set **Lighting Mode → Non-Physical** so lights match B
 - `src/intro.js`: starting-area look and the opening camera drop
 - `src/keypad.js`: door keypads and opening doors
 - `src/portals.js`: portal rendering, recursion and teleporting
+- `src/mirror.js`: the square mirror behind the diorama box (`MIRROR` in main.js), also seen through the slits
 - `src/cards.js`: the sentence cards (all cards baked into one mesh, all their letters into another)
 - `src/bulb.js`: the giant lightbulb in room 5555's cinema foyer (left) flickers, with its glow, a point light, a buzz and clinks, ported from Unity's FlickeringEmission.cs
 - `src/video.js`: the `Vid` plane plays `media/vid.mp4`, with its sound from the wall

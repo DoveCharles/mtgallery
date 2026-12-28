@@ -191,11 +191,14 @@ export class PortalSystem {
   // (for post effects); level 0 is the view straight through the portal, deeper ones are
   // portals seen in it, and scissor is the pixel rectangle (Vector4) the view was limited to.
   // For level 0 it may return an AO texture (see ao.js) for the portal's screen to apply.
-  constructor(renderer, scene, defs, { world, setWorld, afterView } = {}) {
+  // beforeView(camera, portal) runs before the view straight through a portal is drawn (for a
+  // mirror in it to catch its reflection, see mirror.js).
+  constructor(renderer, scene, defs, { world, setWorld, beforeView, afterView } = {}) {
     this.renderer = renderer;
     this.portals = defs.map((d) => new Portal(d));
     this.world = world;
     this.setWorld = setWorld ?? (() => {});
+    this.beforeView = beforeView ?? (() => {});
     this.afterView = afterView ?? (() => {});
     this.screens = this.portals.map((p) => p.screen);
 
@@ -256,25 +259,36 @@ export class PortalSystem {
   }
 
   render(scene, mainCamera) {
-    _viewProj.multiplyMatrices(mainCamera.projectionMatrix, mainCamera.matrixWorldInverse);
+    const visible = this.drawSeen(scene, mainCamera);
+    this.setWorld(this.world);
+    // Main pass: only portals we are in front of show anything.
+    this.showOnly(visible);
+  }
+
+  // Draws the views through the portals (of those `which` picks) that `camera` sees, into
+  // their targets, and returns those portals.
+  drawSeen(scene, camera, which = () => true) {
+    _viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_viewProj);
 
     const visible = [];
     for (const p of this.portals) {
-      p.protectFromNearClip(mainCamera);
+      p.protectFromNearClip(camera);
       p.frame.updateMatrixWorld();
-      if (p.linked && p.active && p.signedDistance(mainCamera.position) > 0 && _frustum.intersectsObject(p.screen)) {
+      if (p.linked && p.active && which(p) && p.signedDistance(camera.position) > 0 && _frustum.intersectsObject(p.screen)) {
         visible.push(p);
       }
     }
 
     for (const p of visible) {
       this.setWorld(p.linked.world);
-      this.renderPortal(p, scene, mainCamera);
+      this.renderPortal(p, scene, camera);
     }
-    this.setWorld(this.world);
+    return visible;
+  }
 
-    // Main pass: only portals we are in front of show anything.
+  // Sets the screens for a view in which only `visible` portals (just drawn) show anything.
+  showOnly(visible) {
     for (const p of this.portals) {
       const show = visible.includes(p);
       p.screen.visible = show;
@@ -340,6 +354,7 @@ export class PortalSystem {
 
       this.levels[i].decompose(cam.position, cam.quaternion, cam.scale);
       cam.updateMatrixWorld();
+      if (i === 0) this.beforeView(cam, portal);
       renderer.setRenderTarget(target);
       renderer.render(scene, cam);
       const ao = this.afterView(cam, target, i, scissor, portal);
