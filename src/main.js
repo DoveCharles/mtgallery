@@ -12,6 +12,7 @@ import { Bloom } from './bloom.js';
 import { softShadows } from './shadows.js';
 import { addCards } from './cards.js';
 import { addGlassCards } from './glasscards.js';
+import { addTrack, washWalls } from './track.js';
 import { addSentenceScreens } from './screens.js';
 import { addMovie, BLOOM as MOVIE_BLOOM } from './movie.js';
 import { metalFloor } from './floor.js';
@@ -146,6 +147,31 @@ const BULB_ROOM = {
 // point in the room (room-local metres) meets going `toward`: placed so that, walking in, you see
 // the slit on the diorama's far side in it.
 const MIRROR = { world: 'room5555-right', from: [-36, 2.1, -29], toward: [0, 0, -1], size: 3, depth: 0.012, tint: [0.9, 0.93, 0.92], edge: 0x3c4a46 };
+// The track lighting round the diorama's room (see track.js), in room-local metres: the rail, at
+// `rail` under the `ceiling`, in four `lines` that cross near the corners, over where the glass
+// cards' lights hang (their `fixtureOut`) and over the diorama, whose light hangs off it too. The
+// rest of its heads wash the walls: `washers`, by the way they face, all along `at` (z for the
+// first two, x for the others), between the other lights. They light only the bottom two thirds
+// of the walls of `room` (its inside): up to `wash.top`, which their heads are aimed under.
+const TRACK = {
+  world: 'room5555-right',
+  rail: 8.1,
+  ceiling: 8.48,
+  room: { min: [-78.71, 0, -30.41], max: [-31.45, 8.48, -1.15] },
+  lines: [
+    [-77.6, -5.15, -32.1, -5.15],
+    [-77.6, -24.48, -32.1, -24.48],
+    [-34.75, -29.3, -34.75, -1.8],
+    [-74.7, -29.3, -74.7, -1.8],
+  ],
+  washers: [
+    { line: -34.75, at: [-4.45, -8, -11.7, -15.5, -19.5, -23.2, -27.7] }, // +x: the wall you come in by
+    { line: -74.7, at: [-3.5, -7.5, -11.5, -15.5, -19.5, -23.2, -27.7] }, // -x: the far end
+    { line: -5.15, at: [-33.25, -37.75, -42.25, -46.75, -51.25, -55.75, -60.25, -64.75, -69.25, -73.3, -76.8] }, // +z: the cards' wall
+    { line: -24.48, at: [-33, -36.7, -40.4, -44.5, -48.5, -52.5, -56.5, -60.5, -64.5, -68.5, -72.5, -76.5] }, // -z: the mirror's wall
+  ],
+  wash: { top: (8.48 * 2) / 3, soft: 0.3, middle: 3.2, low: 0.55, spread: 2.9, intensity: 0.75, colour: 0xfff3e2 },
+};
 // The glass cards in the diorama's room (see glasscards.js): a grid `columns` wide of sheets of
 // low-iron (Optiwhite) glass, `card` m (w, h) and `sheet` m thick, `gap` m apart, hung `standOff`
 // m off a wall (the first wall a ray `from` a point in the room, room-local metres, meets going
@@ -858,9 +884,8 @@ function glassPlinth(plinth) {
   return { group, meshes: group.children, materials: [face, cut, footing] };
 }
 
-// Square spotlight fixtures on the ceiling over the diorama and the cube on its plinth (the
-// look of the spots on them, see fixtures.js), before the room's shade zones patch it. Returns
-// their lenses and halos.
+// The square spotlight fixture on the ceiling over the cube on its plinth (the look of the spot
+// on it, see fixtures.js), before the room's shade zones patch it. Returns its lens and halo.
 function addSpotFixtures(root) {
   // Turned as the first of `names` is (its square spot is, see addDioramaSpot).
   const over = (names) => {
@@ -873,7 +898,42 @@ function addSpotFixtures(root) {
     const yaw = Math.atan2(-facing.z, facing.x);
     return addCeilingFixture(root, at, [...objects, root.getObjectByName(LIGHT_BOX)].filter(Boolean), yaw);
   };
-  return [over(WOOD), over(GALLERY.plinth.objects)].filter(Boolean).flat();
+  return [over(GALLERY.plinth.objects)].filter(Boolean).flat();
+}
+
+// The track in the diorama's room, with the diorama's own head on it and the wall washers (see
+// TRACK), before the room's shade zones patch it. Returns their lenses and halos.
+function addRoomTrack(root) {
+  root.updateMatrixWorld(true);
+  const { room, wash, washers } = TRACK;
+  const heads = washers.flatMap(({ line, at }, wall) => at.map((a) => {
+    const [x, z] = wall < 2 ? [line, a] : [a, line];
+    const aim = new THREE.Vector3(x, wash.top / 2, z);
+    if (wall < 2) aim.x = wall ? room.min[0] : room.max[0];
+    else aim.z = wall === 3 ? room.min[2] : room.max[2];
+    return { x, z, aim };
+  }));
+  const diorama = root.getObjectByName(WOOD[0]);
+  if (diorama) {
+    const c = new THREE.Box3().setFromObject(diorama).getCenter(new THREE.Vector3()).sub(root.position);
+    const facing = new THREE.Vector3(1, 0, 0).transformDirection(diorama.matrixWorld);
+    heads.push({ x: c.x, z: TRACK.lines[1][1], yaw: Math.atan2(-facing.z, facing.x) }); // turned as its square of light is
+  }
+  return addTrack(root, { ...TRACK, heads });
+}
+
+// The washers' light, on the walls of the track's room (after what borrows their material's patch).
+function washRoom(root) {
+  const { room, wash, washers } = TRACK;
+  const at = root.position;
+  const box = new THREE.Box3(new THREE.Vector3(...room.min).add(at), new THREE.Vector3(...room.max).add(at));
+  const lamps = washers.flatMap(({ line, at: along }, wall) => along.map((a) => (wall < 2 ? { x: line + at.x, z: a + at.z, wall } : { x: a + at.x, z: line + at.z, wall })));
+  const done = new Set();
+  root.getObjectByName('Room')?.traverse((o) => {
+    if (!o.isMesh || !o.material.isMeshStandardMaterial || done.has(o.material)) return;
+    done.add(o.material);
+    washWalls(o.material, box, lamps, { ...wash, top: wash.top + at.y, middle: wash.middle + at.y });
+  });
 }
 
 // Room 5555 (right)'s spotlights (see GALLERY), and an update for the frames' to brighten as
@@ -1138,6 +1198,7 @@ async function start() {
     setWorld.lights = worldLights;
     rooms.forEach((room, i) => {
       if (roomNames[i] === GALLERY.world) fixtureGlows.push(...addSpotFixtures(room.root));
+      if (roomNames[i] === TRACK.world) fixtureGlows.push(...addRoomTrack(room.root));
       if (METAL_FLOORS[roomNames[i]]) metalFloor(room.root, 'Floor', METAL_FLOORS[roomNames[i]]); // (before the shade zones patch it)
       if (WORN_WALLS[roomNames[i]]) wallWear(room.root, WORN_WALLS[roomNames[i]]);
       const shade = SHADE[roomNames[i]];
@@ -1241,7 +1302,8 @@ async function start() {
   // The glass cards, lit by a square spotlight from the ceiling on the wall round them.
   const glassRoom = rooms[roomNames.indexOf(GLASS_CARDS.world)]?.root;
   let shadeFrom = null;
-  glassRoom?.getObjectByName('Room')?.traverse((o) => o.isMesh && o.material.onBeforeCompile && (shadeFrom ??= o.material));
+  glassRoom?.getObjectByName('Room')?.traverse((o) => o.isMesh && o.material.onBeforeCompile && (shadeFrom ??= { onBeforeCompile: o.material.onBeforeCompile, customProgramCacheKey: o.material.customProgramCacheKey }));
+  if (glassRoom) washRoom(glassRoom);
   const cardRows = [];
   let spacingPanel;
   const { leftWall, texts, spot: cardSpot } = GLASS_CARDS;
@@ -1250,7 +1312,7 @@ async function start() {
     { ...GLASS_CARDS, first: leftWall.count, texts: texts.slice(leftWall.count) },
   ] : [GLASS_CARDS];
   for (const config of rows) {
-    const glassCards = glassRoom && addGlassCards(glassRoom, { ...config, fontTexts: texts }, shadeFrom);
+    const glassCards = glassRoom && addGlassCards(glassRoom, { ...config, fontTexts: texts, rail: TRACK.rail + glassRoom.position.y }, shadeFrom);
     if (!glassCards) continue;
     cardRows.push(glassCards);
     const { margin, out, intensity, lights } = config.spot;

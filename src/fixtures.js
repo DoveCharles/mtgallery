@@ -1,12 +1,13 @@
 import * as THREE from 'three';
+import { DROP, adapterGeometry, stemGeometry } from './track.js';
 
-// Square spotlight fixtures on the ceiling (room 5555 right, over the diorama and the cube on
-// its plinth): a dark metal can, `size` m square and `depth` deep, hanging from the ceiling, with
+// Square spotlight fixtures on the ceiling (room 5555 right, over the cube on its plinth; the
+// ones in the diorama's room hang off its track, see track.js): a dark metal can, `size` m square and `depth` deep, hanging from the ceiling, with
 // a glowing square lens `trim` m in from its edges underneath. Only the look: the light itself is
 // the square spot (squareSpot in main.js). The lens's glow is its own soft halo, not the bloom:
 // the bloom's haze over the whole frame came and went as the lens did, lightening the room.
 const HALO = { size: 2.2, strength: 0.35 };
-const FIXTURE = { size: 0.42, depth: 0.16, trim: 0.04, colour: 0xfff3e2, glow: 0.9 };
+export const FIXTURE = { size: 0.42, depth: 0.16, trim: 0.04, colour: 0xfff3e2, glow: 0.9 };
 
 let housing = null;
 let lens = null;
@@ -28,6 +29,14 @@ function haloMaterial() {
   });
 }
 
+// The fixtures' materials, shared: the can, its lens and its halo.
+export function fixtureMaterials() {
+  housing ??= new THREE.MeshStandardMaterial({ name: 'FixtureCan', color: 0x161616, metalness: 0.6, roughness: 0.45 });
+  lens ??= new THREE.MeshBasicMaterial({ name: 'FixtureLens', color: new THREE.Color(FIXTURE.colour).multiplyScalar(FIXTURE.glow), toneMapped: false });
+  halo ??= haloMaterial();
+  return { can: housing, lens, halo, haloSize: HALO.size };
+}
+
 // One fixture in `root`, under the ceiling straight above `at` (world space), found by looking
 // up from `at` through `root`'s meshes (leaving out `skip`), turned `yaw` (radians, about the
 // vertical). Returns its lens and halo, or null if there's no ceiling above.
@@ -41,9 +50,7 @@ export function addCeilingFixture(root, at, skip = [], yaw = 0) {
   if (!hit) return null;
   const top = hit.point.y;
 
-  housing ??= new THREE.MeshStandardMaterial({ name: 'FixtureCan', color: 0x161616, metalness: 0.6, roughness: 0.45 });
-  lens ??= new THREE.MeshBasicMaterial({ name: 'FixtureLens', color: new THREE.Color(FIXTURE.colour).multiplyScalar(FIXTURE.glow), toneMapped: false });
-
+  fixtureMaterials();
   const group = new THREE.Group();
   group.name = 'SquareSpotFixture';
   const can = new THREE.Mesh(new THREE.BoxGeometry(size, depth, size), housing);
@@ -52,7 +59,6 @@ export function addCeilingFixture(root, at, skip = [], yaw = 0) {
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(size - 2 * trim, size - 2 * trim).rotateX(Math.PI / 2), lens);
   glass.position.set(at.x, top - depth - 0.002, at.z);
   glass.rotation.y = yaw;
-  halo ??= haloMaterial();
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(HALO.size, HALO.size).rotateX(Math.PI / 2), halo);
   glow.position.set(at.x, top - depth - 0.004, at.z);
   glow.renderOrder = 1;
@@ -64,8 +70,9 @@ export function addCeilingFixture(root, at, skip = [], yaw = 0) {
 }
 
 // One tilting square head per card. All placements are in the card row's frame,
-// with +Z towards the room. Only the lenses are excluded from ambient occlusion.
-export function addCardFixtures(group, room, targets, out) {
+// with +Z towards the room, hanging off the track's rail at `rail` (world y). Only the lenses are
+// excluded from ambient occlusion.
+export function addCardFixtures(group, targets, out, rail) {
   const { size, depth, trim } = FIXTURE;
   const metal = new THREE.MeshStandardMaterial({ color: 0x222224, metalness: 0.55, roughness: 0.42 });
   const warm = new THREE.MeshBasicMaterial({
@@ -77,22 +84,16 @@ export function addCardFixtures(group, room, targets, out) {
     group.add(mesh);
     return mesh;
   }
-  const mounts = batch('CardSpotMounts', new THREE.CylinderGeometry(0.085, 0.085, 0.035, 24));
-  const stems = batch('CardSpotStems', new THREE.CylinderGeometry(0.024, 0.024, 0.29, 16));
+  const adapters = batch('CardSpotAdapters', adapterGeometry());
+  const stems = batch('CardSpotStems', stemGeometry());
   const heads = batch('CardSpotHeads', new THREE.BoxGeometry(size, depth, size));
   const aperture = size - 2 * trim;
   const lenses = batch('CardSpotLenses', new THREE.PlaneGeometry(aperture, aperture).rotateX(Math.PI / 2), warm);
-  const ray = new THREE.Raycaster();
-  const up = new THREE.Vector3(0, 1, 0);
+  const y = group.worldToLocal(new THREE.Vector3(0, rail, 0)).y;
   targets.forEach((target, i) => {
-    const top = target.clone().setZ(out);
-    ray.set(group.localToWorld(top), up);
-    const hit = ray.intersectObject(room, true)[0];
-    group.worldToLocal(top);
-    top.y = hit ? group.worldToLocal(hit.point).y : target.y + 4;
-    mounts.setMatrixAt(i, new THREE.Matrix4().makeTranslation(top.x, top.y - 0.0175, top.z));
-    stems.setMatrixAt(i, new THREE.Matrix4().makeTranslation(top.x, top.y - 0.17, top.z));
-    const pivot = top.addScaledVector(up, -0.31);
+    adapters.setMatrixAt(i, new THREE.Matrix4().makeTranslation(target.x, y - 0.025, out));
+    stems.setMatrixAt(i, new THREE.Matrix4().makeTranslation(target.x, y - DROP / 2, out));
+    const pivot = new THREE.Vector3(target.x, y - DROP, out);
     const tilt = Math.atan2(pivot.z - target.z, pivot.y - target.y);
     const head = new THREE.Matrix4().makeRotationX(tilt).setPosition(pivot);
     heads.setMatrixAt(i, head);
