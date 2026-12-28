@@ -34,12 +34,17 @@ its floor fits): "CeilingFoyer" in the Left collection, exported as "Ceiling" (s
 """
 import bpy
 import bmesh
+import numpy as np
 import os
 from mathutils import Matrix, Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLEND = os.path.join(ROOT, "blender", "Room5555.blend")
 SCALE = 1.25
+# The room with the wax paintings and the mirror cube: where it runs front to back, and how
+# far its side walls stand from the cube (drawn at 11.7), all in .blend units (metres / SCALE).
+CUBE_ROOM_X = (-19.44, -9.87)
+CUBE_ROOM_HALF_WIDTH = 5.92
 VARIANTS = {"Left": "room5555-left", "Right": "room5555-right"}
 PORTAL_MATERIAL = "PortalFace"
 GLASS_ALPHA = 0.15
@@ -380,6 +385,47 @@ def wax_rows():
         array.count = FRAMES
 
 
+def narrow_cube_room():
+    """The cube room's side walls (and its wax paintings) brought in to CUBE_ROOM_HALF_WIDTH
+    either side of the cube. The passages at its far end, and the room beyond, stay put."""
+    x0, x1 = CUBE_ROOM_X
+    bpy.context.view_layer.update()
+    room = bpy.data.objects["Room"]
+    sides = [(room.matrix_world @ v.co) for v in room.data.vertices]
+    ys = [w.y for w in sides if x0 - 0.1 < w.x < x1 + 0.1]
+    middle = (min(ys) + max(ys)) / 2
+    inward = (max(ys) - min(ys)) / 2 - CUBE_ROOM_HALF_WIDTH
+    outer = CUBE_ROOM_HALF_WIDTH + 0.5
+    for o in (room, bpy.data.objects["Ceiling"]):
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        inverse = o.matrix_world.inverted()
+        old = {v: v.co.copy() for v in bm.verts}
+        for v in bm.verts:
+            w = o.matrix_world @ v.co
+            if x0 - 0.1 < w.x < x1 + 0.1 and abs(w.y - middle) > outer:
+                w.y -= inward * (1 if w.y > middle else -1)
+                v.co = inverse @ w
+        moved = {v for v in bm.verts if (v.co - old[v]).length > 1e-6}
+        if len(moved) < 4:
+            raise SystemExit(f"{o.name}: only {len(moved)} corners of the cube room found")
+        # The faces' textures keep their size: each face's UVs carried on to its new corners.
+        for uv in bm.loops.layers.uv.values():
+            for f in bm.faces:
+                if not any(v in moved for v in f.verts):
+                    continue
+                flat = [(*old[l.vert], 1) for l in f.loops]
+                fit = np.linalg.lstsq(np.array(flat), np.array([l[uv].uv for l in f.loops]), rcond=None)[0]
+                for l in f.loops:
+                    l[uv].uv = np.array((*l.vert.co, 1)) @ fit
+        bm.to_mesh(o.data)
+        bm.free()
+    for name in WAX_ROWS:
+        o = bpy.data.objects[name]
+        o.location.y -= inward * (1 if o.matrix_world.translation.y > middle else -1)
+    bpy.context.view_layer.update()
+
+
 def uniform_materials():
     """Every face of each UNIFORM object in its one material (leftover slots ignored)."""
     for name, material in UNIFORM.items():
@@ -421,6 +467,7 @@ def build(keep):
     uniform_materials()
     if keep == "Right":
         wax_rows()
+        narrow_cube_room()
     tag_cards(keep)
     tag_cinema()
     corridor_floor(keep)
