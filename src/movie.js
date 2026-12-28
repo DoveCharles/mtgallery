@@ -29,6 +29,7 @@ const WALL_AT = 0.5; // the invisible wall
 const SEAT_AT = 0.42; // where you're walked to (down the middle)
 const SETTLE = 2; // s seated before the curtains part
 const CARDS_AFTER = 1; // s the curtains stay open on the blank screens before the text starts
+const SEAT_PITCH = 0; // the seated view's tilt (radians): level, so the cards' sides are upright (looking up at them, they lean in)
 const TURN = 2.5; // how quickly the view swings round as you're walked (1/s)
 const STALL = 2; // s without getting closer before a walk gives up on where it's heading
 const DIM_TIME = 3; // s
@@ -623,7 +624,7 @@ export async function addMovie(level, world, listener, reverb) {
   const toScreen = new THREE.Vector3();
   const lookAtScreen = (player, dt) => {
     toScreen.copy(center).sub(player.getEye(eye));
-    look(player, toScreen, Math.atan2(toScreen.y, Math.hypot(toScreen.x, toScreen.z)), dt);
+    look(player, toScreen, SEAT_PITCH, dt);
   };
   const take = (player) => {
     inside = true;
