@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadLevel, buildCollider } from './level.js';
-import { Player } from './player.js';
+import { EYE_HEIGHT, Player } from './player.js';
 import { PortalSystem } from './portals.js';
 import { Intro, dressStartArea, concreteMaterial } from './intro.js';
 import { KeypadSystem, isMovingPart } from './keypad.js';
@@ -91,10 +91,10 @@ const SHADE = { 'room5555-left': { under: 'Ceiling', light: 0.06 }, 'room5555-ri
 const GALLERY = {
   world: 'room5555-right',
   plinth: { objects: ['Plinth', 'Cube'], square: 1.8, intensity: 40 },
-  frames: { objects: ['WaxFrame', 'WaxFrame001'], margin: 0.3, out: 2.5, intensity: 70, near: 5, far: 11, ease: 1.5 },
+  frames: { objects: ['WaxFrame', 'WaxFrame001'], margin: 0.3, out: 2.5, intensity: 70, near: 3.5, far: 7, ease: 1.5 },
   covers: { material: 'WaxCover', reveal: 2.5, hide: 3, fade: 2.5 },
   eye: { near: 2.5, far: 5 },
-  hang: 1.8, // m above the floor
+  hang: EYE_HEIGHT, // m above the floor
 };
 // Walls that are pure black (see addVoid in shade.js): in each world, the wall the named screen
 // hangs on, all along under the ceiling (its doorways stay as they are).

@@ -19,11 +19,14 @@ const _ray = new THREE.Ray(undefined, new THREE.Vector3(0, 1, 0));
 const CEILING_GAP = 0.3; // how close the eye may come to a ceiling when raised above 3 m
 const JOY_RADIUS = 50; // px the knob can travel from the base's centre
 
+// How high you see from, standing (m above the floor): 8 ft.
+export const EYE_HEIGHT = 2.4384;
+
 // First-person walker: pointer-lock mouse look (or the arrow keys), WASD, capsule-vs-level collision.
 export class Player {
   radius = 0.3;
   height = 1.95;
-  eyeHeight = 1.9558; // 6 ft 5 in
+  eyeHeight = EYE_HEIGHT;
   eyeTarget = this.eyeHeight; // scroll sets this; eyeHeight eases toward it
   eyePull = null; // {height, amount 0..1}: draws the eye from eyeTarget toward height (the wax paintings)
   minEye = 0.5;
