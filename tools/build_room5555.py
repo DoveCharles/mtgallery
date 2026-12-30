@@ -61,6 +61,10 @@ SLITS = {+1: "SlitClosed", -1: "SlitOpen"}
 SLIT_DEPTH = 0.07  # how far into the slit the portal sits (the door is 0.207 thick)
 # How far the Dierama floats off the floor (before SCALE), its doors, slits and pictures with it.
 DIERAMA_LIFT = 0.192  # 24 cm after scaling
+# How far it's moved out from the back wall (before SCALE), so that it stands as far from that
+# wall as from the one you come in by, straight out from their corner. (Its light hangs off the
+# rail over it, which has to line up: see TRACK in src/main.js.)
+DIERAMA_OUT = 0.9224  # 1.153 m after scaling: 7.07 m from both
 # Textures missing from the .blend's paths, from blender/textures.
 TEXTURES = {
     "test 3 1.tiff": "wax_scan.jpg",  # downsized from Wax Scans/test 3 1.tiff
@@ -459,6 +463,7 @@ def build(keep):
     cut_portal()
     if "Dierama" in bpy.data.objects:
         bpy.data.objects["Dierama"].location.z += DIERAMA_LIFT
+        bpy.data.objects["Dierama"].location.y -= DIERAMA_OUT
         bpy.context.view_layer.update()
     slit_portals()
     fix_materials()
