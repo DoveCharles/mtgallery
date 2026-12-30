@@ -226,7 +226,7 @@ const GLASS_CARDS = {
   // them through the glass `thread` [radius, pitch] m. Part metal: fully, it mirrors the navy
   // floor and reads black.
   standoffs: { radius: 0.0065, inset: 0.028, cap: [0.009, 0.0015], thread: [0.004, 0.0015], colour: 0xeff0f0, metalness: 0.5, roughness: 0.28 },
-  centre: 1.8, // m above the floor
+  centre: EYE_HEIGHT, // m above the floor
   from: [-55, 1.6, -15.8],
   toward: [0, 0, 1], // ([-1, 0, 0] for the grid on the far end wall)
   ior: 1.52,
