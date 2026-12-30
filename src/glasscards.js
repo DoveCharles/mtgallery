@@ -13,7 +13,7 @@ import { addCardFixtures } from './fixtures.js';
 // and roughnessMap's green), so one canvas is both maps.
 
 const FONT = 'Georgia, "Times New Roman", serif';
-const CELL = [640, 448]; // texture px per card (its width and height, about the card's aspect)
+const CELL = [800, 560]; // texture px per card (its width and height, about the card's aspect)
 const MARGIN = 0.09; // of the card's width, kept clear of text all round
 const LINE = 1.22; // line height, in ems
 const MAX_LINES = 4;

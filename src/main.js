@@ -224,18 +224,18 @@ const GLASS_CARDS = {
   ],
   layout: 'line', // the long wall across the room from the Dierama ('grid': 5 x 5 on the far end wall)
   columns: 5,
-  card: [0.5, 0.35],
+  card: [0.625, 0.4375],
   sheet: 0.025, // 25 mm thick
   gap: 0.12, // grid
   leftWall: { count: 3, fixtureOut: 3.3, from: [-55, 1.6, -4], toward: [1, 0, 0], span: 8.46175 }, // doorway to corner
-  cornerGap: 0.8, // 40 cm of bare wall before each square of light
-  lineGap: 1, // clear distance between adjacent sheets in metres
+  cornerGap: 0.7375, // 40 cm of bare wall before each square of light
+  lineGap: 0.875, // clear distance between adjacent sheets in metres (their middles 1.5 apart)
   standOff: 0.025, // the gap between the wall and the glass: the standoffs' barrels
   // Brushed stainless standoffs, one `inset` m in from each corner of each card (to its middle):
   // `radius` m (13 mm across), the cap on the front `cap` [height, bevel] m, the thread joining
   // them through the glass `thread` [radius, pitch] m. Part metal: fully, it mirrors the navy
   // floor and reads black.
-  standoffs: { radius: 0.0065, inset: 0.028, cap: [0.009, 0.0015], thread: [0.004, 0.0015], colour: 0xeff0f0, metalness: 0.5, roughness: 0.28 },
+  standoffs: { radius: 0.0065, inset: 0.035, cap: [0.009, 0.0015], thread: [0.004, 0.0015], colour: 0xeff0f0, metalness: 0.5, roughness: 0.28 },
   centre: EYE_HEIGHT, // m above the floor
   from: [-55, 1.6, -15.8],
   toward: [0, 0, 1], // ([-1, 0, 0] for the grid on the far end wall)
@@ -245,7 +245,7 @@ const GLASS_CARDS = {
   edgeGlow: 0.015,
   clear: { transmission: 1, roughness: 0.03 },
   frost: { transmission: 0.035, roughness: 0.85 },
-  spot: { margin: 0.4, out: 3, intensity: 60, lights: 2 },
+  spot: { margin: 0.3375, out: 3, intensity: 60, lights: 2 },
   // Each card's shadow on the wall, from its spotlight (see castShadows in glasscards.js): what
   // the clear glass, its frosted letters, its edges and the standoffs let through.
   shadow: { glass: 0.92, text: 0.72, edge: 0.78, steel: 0.62, density: 900, blur: 1.5, pad: 0.12, lift: 0.002 },
