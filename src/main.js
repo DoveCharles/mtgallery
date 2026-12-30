@@ -151,7 +151,7 @@ const MIRROR = {
   height: 5.8,
   panels: [
     { from: [-34.946, -29], toward: [0, 0, -1], width: 7 }, // behind the diorama
-    { from: [-33, -27.41], toward: [1, 0, 0], width: 6 }, // the wall you come in by, short of its doorway
+    { from: [-33, -26.91], toward: [1, 0, 0], width: 7 }, // the wall you come in by, short of its doorway
   ],
   depth: 0.012,
   tint: [0.9, 0.93, 0.92],
