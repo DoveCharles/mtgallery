@@ -241,6 +241,8 @@ const GLASS_CARDS = {
   shadow: { glass: 0.92, text: 0.72, edge: 0.78, steel: 0.62, density: 900, blur: 1.5, pad: 0.12, lift: 0.002 },
 };
 
+// How high you see from (m) in the rooms where it isn't EYE_HEIGHT: 6 ft in the bedrooms.
+const EYE_HEIGHTS = { 'bedroom-closed': 1.8288, 'bedroom-open': 1.8288 };
 const MAX_EYE = { 'room5555-left': 5 }; // rooms where scrolling up goes past the usual 3 m
 // Which reverb (a space in reverb.js) you hear where: a whole world's `all`, else the first of
 // its `zones` you're in, each [space, [x0, z0, x1, z1]...] in the room's own metres (measured
@@ -1488,7 +1490,7 @@ async function start() {
     }
     if (spacingPanel) spacingPanel.hidden = portals.world !== GLASS_CARDS.world;
     player.maxEye = MAX_EYE[portals.world] ?? 3;
-    player.eyeTarget = Math.min(player.eyeTarget, player.maxEye);
+    player.eyeTarget = Math.min(EYE_HEIGHTS[portals.world] ?? EYE_HEIGHT, player.maxEye);
     player.getEye(prevEye);
     player.update(dt);
     reverb.set(reverbSpace(portals.world, player.getEye(eye)));
