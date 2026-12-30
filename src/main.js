@@ -3,7 +3,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { loadLevel, buildCollider } from './level.js';
 import { EYE_HEIGHT, Player } from './player.js';
-import { Mirror } from './mirror.js';
+import { Mirror, joinMirrors } from './mirror.js';
 import { PortalSystem } from './portals.js';
 import { Intro, dressStartArea, concreteMaterial } from './intro.js';
 import { KeypadSystem, isMovingPart } from './keypad.js';
@@ -143,10 +143,20 @@ const BULB_ROOM = {
   spot: { object: 'Dierama', margin: 0.4, above: 2, intensity: 40 },
   spill: { intensity: 1.2, colour: 0xfff3e2, size: 1.6 },
 };
-// The mirror behind the diorama (see mirror.js), `size` m square, on the wall a ray `from` a
-// point in the room (room-local metres) meets going `toward`: placed so that, walking in, you see
-// the slit on the diorama's far side in it.
-const MIRROR = { world: 'room5555-right', from: [-36, 2.1, -29], toward: [0, 0, -1], size: 3, depth: 0.012, tint: [0.9, 0.93, 0.92], edge: 0x3c4a46 };
+// The mirror round the corner behind the diorama (see mirror.js): two sheets that meet in the
+// corner, from the floor to `height` m up, where the light on the walls ends (TRACK.wash). Each is
+// `width` m wide, on the wall a ray `from` its middle [x, z] (room-local metres) meets going `toward`.
+const MIRROR = {
+  world: 'room5555-right',
+  height: 5.8,
+  panels: [
+    { from: [-34.946, -29], toward: [0, 0, -1], width: 7 }, // behind the diorama
+    { from: [-33, -27.41], toward: [1, 0, 0], width: 6 }, // the wall you come in by, short of its doorway
+  ],
+  depth: 0.012,
+  tint: [0.9, 0.93, 0.92],
+  edge: 0x3c4a46,
+};
 // The track lighting round the diorama's room (see track.js), in room-local metres: the rail, at
 // `rail` under the `ceiling`, in four `lines` that cross near the corners, over where the glass
 // cards' lights hang (their `fixtureOut`) and over the diorama, whose light hangs off it too. The
@@ -1359,12 +1369,12 @@ async function start() {
   const downlights = rooms.map((r, i) => DOWNLIT.has(roomNames[i]) && Object.assign(addDownlights(r.root) ?? {}, { world: roomNames[i] })).filter((d) => d?.lights);
   for (const d of downlights) for (const l of d.lights) setWorld?.lights[d.world]?.push(l);
   const videos = [level, ...rooms].map((l, i) => addVideoScreen(l, worldNames[i])).filter(Boolean);
-  let mirror = null;
+  const mirrors = [];
   const portals = new PortalSystem(renderer, scene, [...level.portals, ...rooms.flatMap((r) => r.portals), ...(keypads?.portalDefs ?? [])], {
     world: isStart ? 'start' : undefined,
     setWorld,
     beforeView: (cam, portal) => {
-      if (mirror?.box.containsPoint(portal.linked.frame.position)) mirror.capture(cam, portals, { nested: true });
+      for (const m of mirrors) if (m.box.containsPoint(portal.linked.frame.position)) m.capture(cam, portals, { nested: true });
     },
     // AO only on the view straight through a portal: the deeper, smaller views would
     // each cost a whole AO pass.
@@ -1374,9 +1384,13 @@ async function start() {
   if (mirrorRoom?.userData.lightBox) {
     const edge = new THREE.MeshStandardMaterial({ name: 'MirrorEdge', color: MIRROR.edge, metalness: 0.2, roughness: 0.25 });
     if (shadeFrom) Object.assign(edge, { onBeforeCompile: shadeFrom.onBeforeCompile, customProgramCacheKey: shadeFrom.customProgramCacheKey });
-    mirror = new Mirror(renderer, scene, mirrorRoom, mirrorRoom.getObjectByName('Room'), MIRROR, {
-      edge, box: mirrorRoom.userData.lightBox, world: MIRROR.world, occlude: (cam, scissor, key) => ao.renderFactor(cam, scissor, key),
-    });
+    const { height, depth, tint, panels } = MIRROR;
+    for (const { from: [x, z], toward, width } of panels) {
+      mirrors.push(new Mirror(renderer, scene, mirrorRoom, mirrorRoom.getObjectByName('Room'), { from: [x, height / 2, z], toward, width, height, depth, tint }, {
+        edge, box: mirrorRoom.userData.lightBox, world: MIRROR.world, occlude: (cam, scissor, key) => ao.renderFactor(cam, scissor, key),
+      }));
+    }
+    joinMirrors(...mirrors);
   }
   // Funnels into the slits, and into their exits (which show only the slit, see slitMask,
   // and lead to it: an exit's offset from its centre is kept on the far side).
@@ -1428,7 +1442,7 @@ async function start() {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     portals.setSize();
-    mirror?.setSize();
+    for (const m of mirrors) m.setSize();
     ao.setSize();
     bloom.setSize();
     intro?.resize();
@@ -1530,9 +1544,10 @@ async function start() {
     if (cubeProbe && portals.world === GALLERY.world && probeAge > CUBE_PROBE.every) updateCubeProbe();
     renderer.shadowMap.needsUpdate = true;
     ao.strength = intro ? intro.aoStrength : 1;
-    if (mirror && portals.world === mirror.world && mirror.box.containsPoint(camera.position)) {
+    for (const m of mirrors) {
+      if (portals.world !== m.world || !m.box.containsPoint(camera.position)) continue;
       camera.updateMatrixWorld();
-      mirror.capture(camera, portals);
+      m.capture(camera, portals);
     }
     portals.render(scene, camera);
     renderer.render(scene, camera);
